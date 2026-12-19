@@ -760,6 +760,9 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none}
 .saved-icon.old{background:#EFEADF;color:#6D552E}
 .saved-slot{background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow-xs);overflow:hidden}
 .saved-card-head{width:100%;border:0;border-radius:0;box-shadow:none;background:transparent}
+.saved-del{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px 12px 11px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--danger);font-family:inherit;font-size:12px;font-weight:700;line-height:1.3;cursor:pointer}
+.saved-del:active{background:rgba(181,83,61,.06)}
+.saved-del .icon{width:14px;height:14px;flex-basis:14px}
 .saved-parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 11px 11px}
 .saved-mini{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 9px 9px;border-radius:13px;background:#F7F2E7;border:1px solid var(--line);color:var(--ink);text-align:left;transition:transform .15s ease,background .15s ease}
 .saved-mini:active{transform:scale(.97)}
@@ -791,6 +794,12 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none}
 .goal-save-card{margin-bottom:14px}
 .goal-finish-line{margin:10px 2px 0;font-size:12px;font-weight:700;line-height:1.4;color:var(--green-700)}
 .goal-save-card .btn-seal{margin-top:10px}
+
+/* Erase all data */
+.erase-section{margin-top:6px;padding-bottom:10px}
+.btn-erase{color:var(--danger);gap:7px}
+.btn-erase .icon{width:15px;height:15px;flex-basis:15px}
+.erase-note{margin:8px 4px 0;text-align:center;font-size:11px;line-height:1.45;color:var(--muted)}
 
 </style>
 </head>
@@ -1558,6 +1567,7 @@ function renderHome() {
         <span class="saved-go" aria-hidden="true">${icon('chevron-right')}</span>
       </button>
       <div class="saved-parts">${mins}</div>
+      <button type="button" class="saved-del" data-action="delete-saved" data-id="${esc(slot.id)}" aria-label="Delete saved goal ${esc(slot.name || 'Combined goal')}">${icon('trash')} Delete goal</button>
     </div>`;
   }).join('');
   const savedHtml = state.archive.length
@@ -1567,6 +1577,13 @@ function renderHome() {
         <b>No saved goal yet</b>
         <p>Finish Old, Fixation, and New. Then save them together as one goal.</p>
       </div>`;
+  const hasData = state.archive.length > 0 || state.activeOld || state.activeFixation || state.activeNew || String(state.goalName || '').trim();
+  const eraseHtml = hasData
+    ? `<section class="section erase-section">
+        <button type="button" class="btn btn-ghost btn-block btn-erase" data-action="erase-all">${icon('trash')} Erase all data</button>
+        <p class="erase-note">This removes all saved goals and all current progress from this device.</p>
+      </section>`
+    : '';
 
   return `<div class="screen-view">
     <header class="topbar home-topbar">
@@ -1601,6 +1618,7 @@ function renderHome() {
         <div class="section-head"><h2>Saved goals</h2><span class="section-count">${state.archive.length} ${state.archive.length === 1 ? 'saved' : 'saved'}</span></div>
         ${savedHtml}
       </section>
+      ${eraseHtml}
     </main>
   </div>`;
 }
@@ -2587,6 +2605,57 @@ function saveCombinedGoal() {
   persistNow();
   showToast('Combined goal saved. You can start a new one.');
 }
+function requestEraseAllData() {
+  openSheet({
+    iconName: 'trash', tone: 'danger',
+    title: 'Erase all data?',
+    text: 'This removes all saved goals and all current progress from this device. You cannot undo this.',
+    confirmLabel: 'Erase all data',
+    cancelLabel: 'Keep data',
+    onConfirm: () => eraseAllData()
+  });
+}
+async function eraseAllData() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  saveSeq++;
+  state = defaultState();
+  ui = { view: { name: 'home' }, history: [{ name: 'home' }], scroll: { home: 0 }, goalTab: 'old' };
+  currentKey = null;
+  setupDraft = null;
+  fixDraft = null;
+  await saveChain.catch(() => {});
+  try { localStorage.removeItem(LS_KEY); } catch (err) { /* ignore */ }
+  render();
+  await persistNow();
+  showToast('All data erased.');
+}
+function requestDeleteSavedGoal(id) {
+  const slot = archiveById(id);
+  if (!slot) return;
+  const name = slot.name || 'Combined goal';
+  openSheet({
+    iconName: 'trash', tone: 'danger',
+    title: 'Delete this goal?',
+    text: `“${name}” will be removed from this device. You cannot undo this.`,
+    confirmLabel: 'Delete goal',
+    cancelLabel: 'Keep goal',
+    onConfirm: () => deleteSavedGoal(id)
+  });
+}
+function deleteSavedGoal(id) {
+  const slot = archiveById(id);
+  if (!slot) return;
+  state.archive = state.archive.filter(a => a.id !== id);
+  const v = ui.view.name;
+  if ((v === 'archive' && ui.view.id === id) || (v === 'combined' && ui.view.owner === 'archive' && ui.view.archiveId === id) || (v === 'editor' && ui.view.owner === 'archive' && ui.view.archiveId === id)) {
+    goHomeTop();
+  } else {
+    render();
+  }
+  persistNow();
+  showToast('Goal deleted.');
+}
 
 /* ------------------------------------------------------------------
    Actions: editor, notes, image processing
@@ -2708,6 +2777,8 @@ appEl.addEventListener('click', e => {
     case 'open-archive': navigate({ name: 'archive', id: target.dataset.id, tab: goalTab(target.dataset.tab) }); break;
     case 'save-combined': requestSaveCombined(); break;
     case 'reopen-part': reopenPart(target.dataset.kind); break;
+    case 'erase-all': requestEraseAllData(); break;
+    case 'delete-saved': requestDeleteSavedGoal(target.dataset.id); break;
     case 'archive-tab': switchArchiveTab(target.dataset.tab); break;
     case 'add-custom-item': addCustomItem(); break;
     case 'toggle-page': togglePage(target.dataset.id); break;
