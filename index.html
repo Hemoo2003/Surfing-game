@@ -787,6 +787,10 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none}
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
 }
 
+/* Combined goal save card */
+.goal-save-card{margin-bottom:14px}
+.goal-finish-line{margin:10px 2px 0;font-size:12px;font-weight:700;line-height:1.4;color:var(--green-700)}
+.goal-save-card .btn-seal{margin-top:10px}
 
 </style>
 </head>
@@ -944,7 +948,7 @@ const DB_NAME = 'hifz-journal', DB_VERSION = 1, STORE_NAME = 'kv', STORE_KEY = '
 const LS_KEY = 'hifz-journal-state-v1';
 
 function defaultState() {
-  return { version: 1, activeOld: null, activeFixation: null, activeNew: null, archive: [] };
+  return { version: 1, goalName: '', activeOld: null, activeFixation: null, activeNew: null, archive: [] };
 }
 let state = defaultState();
 let storageMode = 'idb', dbPromise = null;
@@ -1045,6 +1049,8 @@ function normalizeActiveNew(n) {
   out.createdAt = out.createdAt || Date.now();
   out.combinedChecked = !!out.combinedChecked;
   out.fixationStarted = !!out.fixationStarted;
+  out.finished = !!out.finished;
+  out.date = String(out.date || '');
   out.pages = (Array.isArray(out.pages) ? out.pages : []).map(p => ({
     ...p, id: p.id || uid('pg'), pageNumber: p.pageNumber, firstWord: String(p.firstWord || ''),
     checked: !!p.checked, notes: String(p.notes || ''), image: p.image || null
@@ -1062,6 +1068,8 @@ function normalizeActiveFixation(f) {
   out.title = String(out.title || 'Untitled fixation');
   out.createdAt = out.createdAt || Date.now();
   out.combinedChecked = !!out.combinedChecked;
+  out.finished = !!out.finished;
+  out.date = String(out.date || '');
   out.items = (Array.isArray(out.items) ? out.items : []).map(it => {
     const kind = it.kind === 'custom' ? 'custom' : (it.kind === 'juz' ? 'juz' : 'surah');
     const base = {
@@ -1078,34 +1086,47 @@ function normalizeArchivePart(part, kind) {
   const base = kind === 'new'
     ? { ...normalizeActiveNew(part), type: 'new' }
     : { ...normalizeActiveFixation(part), type: kind };
-  return { ...base, date: String(part.date || ''), savedAt: part.savedAt || base.createdAt || Date.now() };
+  return { ...base, finished: true, date: String(part.date || ''), savedAt: part.savedAt || base.createdAt || Date.now() };
+}
+function normalizeSlot(raw) {
+  const slot = {
+    id: raw.id || uid('slot'), type: 'combined', name: String(raw.name || 'Combined goal'),
+    savedAt: Number(raw.savedAt) || 0, old: null, fixation: null, new: null
+  };
+  ['old', 'fixation', 'new'].forEach(k => {
+    const p = raw[k];
+    if (p && typeof p === 'object') slot[k] = normalizeArchivePart(p, k);
+  });
+  ['old', 'fixation', 'new'].forEach(k => {
+    if (slot[k]) slot.savedAt = Math.max(slot.savedAt, slot[k].savedAt || 0);
+  });
+  return ['old', 'fixation', 'new'].some(k => slot[k]) ? slot : null;
 }
 function normalizeState(raw) {
   const out = defaultState();
   if (!raw || typeof raw !== 'object') return out;
+  out.goalName = String(raw.goalName || '');
   out.activeOld = normalizeActiveFixation(raw.activeOld);
   out.activeFixation = normalizeActiveFixation(raw.activeFixation);
   out.activeNew = normalizeActiveNew(raw.activeNew);
   out.archive = [];
   const rawArchive = (Array.isArray(raw.archive) ? raw.archive : []).filter(a => a && typeof a === 'object');
-  if (rawArchive.length) {
-    const keys = ['old', 'fixation', 'new'];
-    const slot = { id: uid('slot'), type: 'combined', savedAt: 0, old: null, fixation: null, new: null };
-    rawArchive.forEach(a => {
-      if (a.type === 'combined') {
-        keys.forEach(k => {
-          const part = a[k];
-          if (!part || typeof part !== 'object' || slot[k]) return;
-          slot[k] = normalizeArchivePart(part, k);
-        });
-      } else {
-        const k = a.type === 'old' ? 'old' : (a.type === 'fixation' ? 'fixation' : 'new');
-        if (!slot[k]) slot[k] = normalizeArchivePart(a, k);
-      }
-    });
-    keys.forEach(k => { if (slot[k]) slot.savedAt = Math.max(slot.savedAt, slot[k].savedAt || 0); });
-    if (keys.some(k => slot[k])) out.archive = [slot];
-  }
+  let legacySlot = null;
+  rawArchive.forEach(a => {
+    if (a.type === 'combined') {
+      const slot = normalizeSlot(a);
+      if (slot) out.archive.push(slot);
+      return;
+    }
+    const k = a.type === 'old' ? 'old' : (a.type === 'fixation' ? 'fixation' : 'new');
+    if (!legacySlot) legacySlot = { id: uid('slot'), type: 'combined', name: 'Combined goal', savedAt: 0, old: null, fixation: null, new: null };
+    if (!legacySlot[k]) {
+      legacySlot[k] = normalizeArchivePart(a, k);
+      legacySlot.savedAt = Math.max(legacySlot.savedAt, legacySlot[k].savedAt || 0);
+    }
+  });
+  if (legacySlot) out.archive.push(legacySlot);
+  out.archive.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
   return out;
 }
 
@@ -1119,27 +1140,16 @@ function getRevision(kind) { return kind === 'old' ? state.activeOld : state.act
 function setRevision(kind, value) { if (kind === 'old') state.activeOld = value; else state.activeFixation = value; }
 function itemKey(it) { return it.kind === 'custom' ? `custom:${it.id}` : `${it.kind}-${it.ref}`; }
 function archiveById(id) { return state.archive.find(a => a.id === id) || null; }
-function combinedSlot() { return state.archive.find(a => a && a.type === 'combined') || null; }
-function ensureSlot() {
-  let slot = combinedSlot();
-  if (!slot) {
-    slot = { id: uid('slot'), type: 'combined', savedAt: Date.now(), old: null, fixation: null, new: null };
-    state.archive.unshift(slot);
-  }
-  return slot;
+function editingSlot() { return ui.view.name === 'archive' ? archiveById(ui.view.id) : null; }
+function currentNew() { const s = editingSlot(); return s ? (s.new || null) : state.activeNew; }
+function currentRevision(kind) {
+  kind = kind === 'old' ? 'old' : 'fixation';
+  const s = editingSlot();
+  return s ? (s[kind] || null) : getRevision(kind);
 }
-function saveSlotPart(kind, data, date) {
-  const slot = ensureSlot();
-  const stamp = Date.now();
-  slot[kind] = { ...clone(data), type: kind, date: String(date || ''), savedAt: stamp };
-  slot.savedAt = stamp;
-  return slot;
-}
-function slotPartNote(kind) {
-  const slot = combinedSlot();
-  if (!slot || !slot[kind]) return '';
-  const label = kind === 'new' ? 'New' : revisionLabel(kind);
-  return ` This replaces the ${label} list already saved there.`;
+function isPartFinished(kind) {
+  const root = kind === 'new' ? state.activeNew : getRevision(kind);
+  return !!(root && root.finished);
 }
 function newProgress(n) {
   const pagesDone = n.pages.filter(p => p.checked).length;
@@ -1176,7 +1186,7 @@ function resolveEditor(view) {
     root = slot ? (slot[view.archiveTab || 'new'] || null) : null;
   } else root = view.kind === 'item' ? getRevision(view.owner === 'old' ? 'old' : 'fixation') : state.activeNew;
   if (!root) return null;
-  const readOnly = view.source === 'archive';
+  const readOnly = false;
   if (view.kind === 'page') {
     const list = root.pages || [];
     const index = list.findIndex(p => p.id === view.itemId);
@@ -1344,6 +1354,9 @@ function topbarHtml({ eyebrow, title, right = '' }) {
 }
 function readOnlyPill() {
   return `<span class="top-pill">${icon('lock')}<span>Read only</span></span>`;
+}
+function savePillHtml() {
+  return `<span class="top-pill save-status is-saved" data-save-status>${icon('check')}<span>Saved</span></span>`;
 }
 function progressCardHtml({ eyebrow, title, done, total, note }) {
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -1520,44 +1533,40 @@ function renderHome() {
     </button>`;
   };
 
-  const slot = combinedSlot();
-  let savedHtml = `<div class="empty-card">
-        <div class="empty-badge" aria-hidden="true">${icon('archive')}</div>
-        <b>No saved goal yet</b>
-        <p>When you finish an Old, Fixation, or New goal, it is saved in one combined slot.</p>
-      </div>`;
-  if (slot) {
-    const firstSaved = GOAL_TABS.find(t => slot[t]) || 'old';
-    let latestPart = null;
-    GOAL_TABS.forEach(t => {
-      const p = slot[t];
-      if (p && (!latestPart || (p.savedAt || 0) > (latestPart.savedAt || 0))) latestPart = p;
-    });
-    const latestText = latestPart && latestPart.date ? formatDate(latestPart.date, 'medium') : 'Saved';
+  const savedCards = state.archive.map(slot => {
     const mins = GOAL_TABS.map(t => {
       const part = slot[t];
       const label = t === 'new' ? 'New' : revisionLabel(t);
       const ico = t === 'new' ? 'book-plus' : (t === 'old' ? 'archive' : 'repeat');
-      const sub = part ? (part.date ? formatDate(part.date, 'short') : 'Saved') : 'Not saved yet';
+      const sub = part && part.date ? formatDate(part.date, 'short') : 'Saved';
       return `<button type="button" class="saved-mini ${part ? 'is-saved' : ''}" data-action="open-archive" data-id="${esc(slot.id)}" data-tab="${t}" aria-label="${esc(label)} saved part${part ? ': ' + esc(part.title) : ': not saved yet'}">
         <span class="saved-mini-top">${icon(ico)}<span>${esc(label)}</span></span>
         <span class="saved-mini-title">${part ? esc(part.title) : 'Empty'}</span>
         <span class="saved-mini-sub">${esc(sub)}</span>
       </button>`;
     }).join('');
-    savedHtml = `<div class="saved-slot">
-      <button type="button" class="saved-card saved-card-head" data-action="open-archive" data-id="${esc(slot.id)}" data-tab="${firstSaved}" aria-label="Open saved combined goal">
+    const firstSaved = GOAL_TABS.find(t => slot[t]) || 'old';
+    const savedText = slot.savedAt > 1e11 ? formatDate(new Date(slot.savedAt).toISOString().slice(0, 10), 'medium') : 'Saved';
+    return `<div class="saved-slot">
+      <button type="button" class="saved-card saved-card-head" data-action="open-archive" data-id="${esc(slot.id)}" data-tab="${firstSaved}" aria-label="Open saved goal ${esc(slot.name || 'Combined goal')}">
         <span class="saved-icon old" aria-hidden="true">${icon('layers')}</span>
         <span class="saved-main">
           <span class="saved-kicker">Saved combined goal</span>
-          <span class="saved-title">Combined goal</span>
-          <span class="saved-meta">${icon('calendar')} One slot · ${esc(latestText)}</span>
+          <span class="saved-title">${esc(slot.name || 'Combined goal')}</span>
+          <span class="saved-meta">${icon('calendar')} ${esc(savedText)} · 3 parts</span>
         </span>
         <span class="saved-go" aria-hidden="true">${icon('chevron-right')}</span>
       </button>
       <div class="saved-parts">${mins}</div>
     </div>`;
-  }
+  }).join('');
+  const savedHtml = state.archive.length
+    ? `<div class="saved-list">${savedCards}</div>`
+    : `<div class="empty-card">
+        <div class="empty-badge" aria-hidden="true">${icon('archive')}</div>
+        <b>No saved goal yet</b>
+        <p>Finish Old, Fixation, and New. Then save them together as one goal.</p>
+      </div>`;
 
   return `<div class="screen-view">
     <header class="topbar home-topbar">
@@ -1589,7 +1598,7 @@ function renderHome() {
         </div>
       </section>
       <section class="section">
-        <div class="section-head"><h2>Saved goal</h2><span class="section-count">${slot ? '1 slot' : '0 slots'}</span></div>
+        <div class="section-head"><h2>Saved goals</h2><span class="section-count">${state.archive.length} ${state.archive.length === 1 ? 'saved' : 'saved'}</span></div>
         ${savedHtml}
       </section>
     </main>
@@ -1605,14 +1614,16 @@ function finishGoalNav(tab) {
   ui.scroll[`goal:${ui.goalTab}`] = 0;
   replaceView({ name: 'goal', tab: ui.goalTab });
 }
-function openNewSetup(editing = false) {
-  if (editing && state.activeNew) {
-    const n = state.activeNew;
+function openNewSetup(editing = false, slotId = null) {
+  const slot = slotId ? archiveById(slotId) : null;
+  const target = slot ? slot.new : state.activeNew;
+  if (editing && target) {
+    const n = target;
     const rows = n.pages.map(p => ({ id: p.id, pageNumber: String(p.pageNumber), firstWord: p.firstWord }));
-    setupDraft = { mode: 'edit', title: n.title, count: rows.length, countRaw: String(rows.length), rows, pool: [] };
+    setupDraft = { mode: 'edit', slotId: slot ? slotId : null, title: n.title, count: rows.length, countRaw: String(rows.length), rows, pool: [] };
   } else {
     editing = false;
-    setupDraft = { mode: 'create', title: '', count: 1, countRaw: '1', rows: [{ pageNumber: '', firstWord: '' }], pool: [] };
+    setupDraft = { mode: 'create', slotId: null, title: '', count: 1, countRaw: '1', rows: [{ pageNumber: '', firstWord: '' }], pool: [] };
   }
   navigate({ name: 'new-setup', editing });
 }
@@ -1720,9 +1731,11 @@ function submitNewSetup() {
   const result = validateNewSetup();
   if (!result.ok) { updateNewSetupValidation(); return; }
   const title = setupDraft.title.trim();
-  const editing = setupDraft.mode === 'edit' && !!state.activeNew;
+  const slot = setupDraft.slotId ? archiveById(setupDraft.slotId) : null;
+  const target = slot ? slot.new : state.activeNew;
+  const editing = setupDraft.mode === 'edit' && !!target;
   if (editing) {
-    const n = state.activeNew;
+    const n = target;
     const existing = new Map(n.pages.map(p => [p.id, p]));
     n.title = title;
     n.pages = setupDraft.rows.map(row => {
@@ -1733,7 +1746,7 @@ function submitNewSetup() {
         ? { ...old, pageNumber: num, firstWord: word }
         : { id: uid('pg'), pageNumber: num, firstWord: word, checked: false, notes: '', image: null };
     });
-  } else {
+  } else if (!slot) {
     const pages = setupDraft.rows.map(row => ({
       id: uid('pg'),
       pageNumber: Number(String(row.pageNumber).trim()),
@@ -1746,8 +1759,13 @@ function submitNewSetup() {
     };
   }
   persistNow();
-  finishGoalNav('new');
-  showToast(editing ? 'List updated.' : 'New goal created.');
+  if (slot) {
+    finishSavedEditNav('new', slot.id);
+    showToast('Saved goal updated.');
+  } else {
+    finishGoalNav('new');
+    showToast(editing ? 'List updated.' : 'New goal created.');
+  }
 }
 function renderNewSetup() {
   const rows = setupDraft ? setupRowsHtml() : '';
@@ -1783,9 +1801,10 @@ function renderNewSetup() {
 /* ------------------------------------------------------------------
    Old and Fixation goal setup and list editing
 ------------------------------------------------------------------ */
-function openFixationSetup(goal = 'fixation', editing = false) {
+function openFixationSetup(goal = 'fixation', editing = false, slotId = null) {
   goal = goal === 'old' ? 'old' : 'fixation';
-  const root = editing ? getRevision(goal) : null;
+  const slot = slotId ? archiveById(slotId) : null;
+  const root = slot ? (slot[goal] || null) : (editing ? getRevision(goal) : null);
   if (root) {
     const selected = [];
     const custom = {};
@@ -1794,10 +1813,10 @@ function openFixationSetup(goal = 'fixation', editing = false) {
       if (it.kind === 'custom') { selected.push(key); custom[key] = it.label; }
       else if (PICKER_BY_KEY.has(key)) selected.push(key);
     });
-    fixDraft = { mode: 'edit', goal, title: root.title, selected, custom, tab: 'juz', query: '' };
+    fixDraft = { mode: 'edit', slotId: slot ? slotId : null, goal, title: root.title, selected, custom, tab: 'juz', query: '' };
   } else {
     editing = false;
-    fixDraft = { mode: 'create', goal, title: '', selected: [], custom: {}, tab: 'juz', query: '' };
+    fixDraft = { mode: 'create', slotId: null, goal, title: '', selected: [], custom: {}, tab: 'juz', query: '' };
   }
   navigate({ name: 'fixation-setup', goal, editing });
 }
@@ -1922,7 +1941,8 @@ function submitFixSetup() {
   if (!fixDraft.title.trim() || !fixDraft.selected.length) { updateFixFooter(); return; }
   const goal = fixDraft.goal === 'old' ? 'old' : 'fixation';
   const title = fixDraft.title.trim();
-  const current = getRevision(goal);
+  const slot = fixDraft.slotId ? archiveById(fixDraft.slotId) : null;
+  const current = slot ? (slot[goal] || null) : getRevision(goal);
   const editing = fixDraft.mode === 'edit' && !!current;
   const existing = editing ? new Map(current.items.map(it => [itemKey(it), it])) : new Map();
   const items = fixDraft.selected.map(key => {
@@ -1940,14 +1960,19 @@ function submitFixSetup() {
   if (editing) {
     current.title = title;
     current.items = items;
-  } else {
+  } else if (!slot) {
     setRevision(goal, {
       id: uid(goal === 'old' ? 'old' : 'fix'), title, createdAt: Date.now(), items, combinedChecked: false
     });
   }
   persistNow();
-  finishGoalNav(goal);
-  showToast(editing ? 'List updated.' : `${revisionLabel(goal)} goal created.`);
+  if (slot) {
+    finishSavedEditNav(goal, slot.id);
+    showToast('Saved goal updated.');
+  } else {
+    finishGoalNav(goal);
+    showToast(editing ? 'List updated.' : `${revisionLabel(goal)} goal created.`);
+  }
 }
 function renderFixationSetup() {
   const tab = fixDraft ? fixDraft.tab : 'juz';
@@ -2093,18 +2118,38 @@ function renderRevisionGoalBody(kind) {
 }
 function renderGoal(view) {
   const tab = goalTab(view.tab);
-  const body = tab === 'new' ? renderNewGoalBody() : renderRevisionGoalBody(tab);
+  const root = tab === 'new' ? state.activeNew : getRevision(tab);
+  const body = root && root.finished
+    ? finishedPartBody(root, tab, false)
+    : (tab === 'new' ? renderNewGoalBody() : renderRevisionGoalBody(tab));
+  const doneCount = GOAL_TABS.filter(isPartFinished).length;
+  const goalName = String(state.goalName || '');
+  const ready = doneCount === 3 && !!goalName.trim();
+  const hint = doneCount < 3
+    ? 'Finish Old, Fixation, and New to save them together.'
+    : (goalName.trim() ? 'All three parts are finished. Save them as one goal.' : 'Name this combined goal first.');
   return `<div class="screen-view">
     ${topbarHtml({ eyebrow: 'Goal', title: 'Combined goal' })}
     <div class="goal-tabs-wrap">
       <div class="segmented goal-tabs" role="tablist" aria-label="Goal tabs">${GOAL_TABS.map(goalTabHtml).join('')}</div>
     </div>
-    <main class="content goal-content">${body}</main>
+    <main class="content goal-content">
+      <div class="card goal-save-card">
+        <label class="field-label" for="goalName">Combined goal name</label>
+        <input class="input" id="goalName" type="text" maxlength="60" placeholder="e.g. Ramadan review" value="${esc(goalName)}" autocomplete="off" enterkeyhint="done">
+        <p class="goal-finish-line" id="goalFinishLine">${doneCount} of 3 parts finished</p>
+        <button type="button" class="btn btn-seal btn-block" id="saveCombinedBtn" data-action="save-combined" ${ready ? '' : 'disabled'}>
+          <span class="seal-icon" aria-hidden="true">${icon('seal')}</span><span>Save combined goal</span>
+        </button>
+        <p class="action-hint" id="saveCombinedHint">${esc(hint)}</p>
+      </div>
+      ${body}
+    </main>
   </div>`;
 }
 
 /* ------------------------------------------------------------------
-   Saved records (read only)
+   Saved goals and finished parts
 ------------------------------------------------------------------ */
 function archiveIntroHtml(a, tab, dateText) {
   const label = tab === 'new' ? 'New' : revisionLabel(tab);
@@ -2115,33 +2160,39 @@ function archiveIntroHtml(a, tab, dateText) {
     </div>
     <div class="form-gap"></div>`;
 }
-function renderNewArchiveBody(a) {
-  const dateText = a.date ? formatDate(a.date, 'long') : 'Date not set';
-  const rows = a.pages.map((page, i) => pageTaskRow(page, i, true)).join('');
-  const mistakes = a.mistakes || [];
-  const mistakeHtml = mistakes.length
-    ? `<div class="mistake-list">${mistakes.map((m, i) => mistakeCardHtml(m, i, true)).join('')}</div>`
-    : `<p class="zone-empty">No mistakes were recorded.</p>`;
-  return `${archiveIntroHtml(a, 'new', dateText)}
-    ${ribbonHtml('green', 'seal', 'Recited, approved', `Locked · ${dateText}`)}
-    <div class="subhead"><h2>Pages</h2><span>${a.pages.length} ${a.pages.length === 1 ? 'page' : 'pages'} + combined</span></div>
-    <div class="task-list">
-      ${rows}
-      ${combinedTaskRow({ checked: true, readOnly: true, title: 'Juz’ combined', sub: 'All page images and notes, in order' })}
-    </div>
-    ${a.fixationStarted ? `<div class="subhead"><h2>Mistakes</h2><span>${mistakes.length} ${mistakes.length === 1 ? 'item' : 'items'}</span></div>${mistakeHtml}` : ''}`;
+function finishSavedEditNav(tab, slotId) {
+  tab = goalTab(tab);
+  ui.history = [{ name: 'home' }, { name: 'archive', id: slotId, tab }];
+  replaceView({ name: 'archive', id: slotId, tab });
 }
-function renderRevisionArchiveBody(a, kind) {
-  const label = revisionLabel(kind);
+function finishedPartBody(a, kind, saved) {
+  const isNew = kind === 'new';
+  const label = isNew ? 'New' : revisionLabel(kind);
   const dateText = a.date ? formatDate(a.date, 'long') : 'Date not set';
-  const rows = a.items.map((item, i) => fixItemRow(item, i, true)).join('');
-  return `${archiveIntroHtml(a, kind, dateText)}
-    ${ribbonHtml('gold', 'seal', `${label} finished`, `Locked · ${dateText}`)}
-    <div class="subhead"><h2>Checklist</h2><span>${a.items.length} ${a.items.length === 1 ? 'item' : 'items'} + combined</span></div>
+  const rows = isNew
+    ? a.pages.map((p, i) => pageTaskRow(p, i, !saved)).join('')
+    : a.items.map((it, i) => fixItemRow(it, i, !saved)).join('');
+  const listName = isNew ? 'Pages' : 'Checklist';
+  const countText = isNew
+    ? `${a.pages.length} ${a.pages.length === 1 ? 'page' : 'pages'} + combined`
+    : `${a.items.length} ${a.items.length === 1 ? 'item' : 'items'} + combined`;
+  const mistakes = a.mistakes || [];
+  const mistakeHtml = isNew && a.fixationStarted
+    ? `<div class="subhead"><h2>Mistakes</h2><span>${mistakes.length} ${mistakes.length === 1 ? 'item' : 'items'}</span></div>
+       ${mistakes.length ? `<div class="mistake-list">${mistakes.map((m, i) => mistakeCardHtml(m, i, !saved)).join('')}</div>` : `<p class="zone-empty">No mistakes were recorded.</p>`}`
+    : '';
+  return `${saved ? archiveIntroHtml(a, kind, dateText) : ''}
+    ${ribbonHtml(isNew ? 'green' : 'gold', 'seal', isNew ? 'Recited, approved' : `${label} finished`, `${saved ? 'Saved' : 'Finished'} · ${dateText}`)}
+    <div class="list-tools">
+      <button type="button" class="btn btn-ghost btn-sm edit-list-btn" data-action="${isNew ? 'edit-new' : 'edit-fixation'}">${icon('edit')} Edit list &amp; name</button>
+      ${saved ? '' : `<button type="button" class="btn btn-ghost btn-sm edit-list-btn" data-action="reopen-part" data-kind="${kind}">Reopen part</button>`}
+    </div>
+    <div class="subhead"><h2>${listName}</h2><span>${countText}</span></div>
     <div class="task-list">
       ${rows}
-      ${combinedTaskRow({ checked: true, readOnly: true, title: 'Notes combined', sub: 'All item images and notes, in order' })}
-    </div>`;
+      ${combinedTaskRow({ checked: !!a.combinedChecked, readOnly: !saved, title: isNew ? 'Juz’ combined' : 'Notes combined', sub: isNew ? 'All page images and notes, in order' : 'All item images and notes, in order' })}
+    </div>
+    ${mistakeHtml}`;
 }
 function archiveTabHtml(slot, tab) {
   const part = slot[tab];
@@ -2158,7 +2209,7 @@ function renderArchiveEmpty(tab) {
   return `<div class="goal-empty">
     <div class="empty-badge" aria-hidden="true">${icon(ico)}</div>
     <b>No saved ${esc(label)} list yet</b>
-    <p>Finish your ${esc(label)} goal and it will be saved in this slot.</p>
+    <p>This saved goal has no ${esc(label)} part. Open the ${esc(label)} goal to add it.</p>
     <button type="button" class="btn btn-primary btn-block" data-action="open-goal" data-tab="${tab}">Open ${esc(label)} goal</button>
   </div>`;
 }
@@ -2167,11 +2218,9 @@ function renderArchive(view) {
   if (!slot) return fallbackScreen();
   const tab = goalTab(view.tab);
   const part = slot[tab];
-  const body = !part
-    ? renderArchiveEmpty(tab)
-    : (tab === 'new' ? renderNewArchiveBody(part) : renderRevisionArchiveBody(part, tab));
+  const body = !part ? renderArchiveEmpty(tab) : finishedPartBody(part, tab, true);
   return `<div class="screen-view">
-    ${topbarHtml({ eyebrow: 'Saved goal', title: 'Combined goal', right: readOnlyPill() })}
+    ${topbarHtml({ eyebrow: 'Saved goal', title: slot.name || 'Combined goal', right: savePillHtml() })}
     <div class="goal-tabs-wrap">
       <div class="segmented goal-tabs" role="tablist" aria-label="Saved goal tabs">${GOAL_TABS.map(t => archiveTabHtml(slot, t)).join('')}</div>
     </div>
@@ -2189,7 +2238,6 @@ function renderCombined(view) {
     const t = view.archiveTab === 'old' ? 'old' : (view.archiveTab === 'fixation' ? 'fixation' : 'new');
     root = slot ? slot[t] : null;
     mode = t;
-    readOnly = true;
   }
   else if (view.owner === 'new') { root = state.activeNew; mode = 'new'; }
   else if (view.owner === 'old') { root = state.activeOld; mode = 'old'; }
@@ -2214,7 +2262,7 @@ function renderCombined(view) {
         };
       });
   const hasAny = entries.some(e => safeImg(e.image) || String(e.notes || '').trim());
-  const introSub = readOnly ? 'Every image and note, copied in order.' : 'A live copy. Edits to any page or item appear here.';
+  const introSub = 'A live copy. Edits to any page or item appear here.';
   const blocks = entries.map((e, i) => {
     const img = safeImg(e.image);
     const notes = String(e.notes || '');
@@ -2230,7 +2278,7 @@ function renderCombined(view) {
     </section>${i < entries.length - 1 ? dividerHtml() : ''}`;
   }).join('');
   return `<div class="screen-view">
-    ${topbarHtml({ eyebrow: readOnly ? 'Saved record' : 'Combined review', title, right: readOnly ? readOnlyPill() : '' })}
+    ${topbarHtml({ eyebrow: 'Combined review', title })}
     <main class="content">
       <div class="combined-intro">
         <span class="index-badge" aria-hidden="true">${icon('layers')}</span>
@@ -2249,10 +2297,11 @@ function renderEditor(view) {
   const ctx = resolveEditor(view);
   if (!ctx) return fallbackScreen();
   const { item, index, total, kind, readOnly } = ctx;
+  const isArchive = view.source === 'archive';
   let topTitle, eyebrow, meta, dateField = '';
   if (kind === 'page') {
     topTitle = `Page ${index + 1}`;
-    eyebrow = readOnly ? 'Saved record' : 'New';
+    eyebrow = isArchive ? 'Saved goal' : 'New';
     meta = {
       kicker: `Page ${index + 1} of ${total}`,
       title: `Qur’an page ${item.pageNumber}`,
@@ -2261,12 +2310,12 @@ function renderEditor(view) {
   } else if (kind === 'item') {
     const fm = fixMeta(item);
     topTitle = `Item ${index + 1}`;
-    eyebrow = readOnly ? 'Saved record' : revisionLabel(view.owner === 'old' ? 'old' : 'fixation');
+    eyebrow = isArchive ? 'Saved goal' : revisionLabel(view.owner === 'old' ? 'old' : 'fixation');
     meta = { kicker: `Item ${index + 1} of ${total}`, title: fm.title, subHtml: fm.subHtml };
   } else {
     const dateText = item.date ? formatDate(item.date, 'long') : 'Mistake details';
     topTitle = `Mistake ${index + 1}`;
-    eyebrow = readOnly ? 'Saved record' : 'New';
+    eyebrow = isArchive ? 'Saved goal' : 'New';
     meta = {
       kicker: `Mistake ${index + 1} of ${total}`,
       title: dateText,
@@ -2362,8 +2411,8 @@ function openEditor(kind, itemId) {
   navigate(view);
 }
 function togglePage(id) {
-  const n = state.activeNew;
-  if (!n) return;
+  const n = currentNew();
+  if (!n || (n.finished && !editingSlot())) return;
   const page = n.pages.find(p => p.id === id);
   if (!page) return;
   page.checked = !page.checked;
@@ -2371,21 +2420,22 @@ function togglePage(id) {
   render();
 }
 function toggleNewCombined() {
-  const n = state.activeNew;
-  if (!n) return;
+  const n = currentNew();
+  if (!n || (n.finished && !editingSlot())) return;
   n.combinedChecked = !n.combinedChecked;
   persistNow();
   render();
 }
 function toggleCombined() {
-  if (ui.view.name !== 'goal') return;
+  if (ui.view.name !== 'goal' && ui.view.name !== 'archive') return;
   if (ui.view.tab === 'new') toggleNewCombined();
   else toggleRevCombined(ui.view.tab);
 }
 function toggleItem(id) {
-  const kind = ui.view.name === 'goal' && ui.view.tab === 'old' ? 'old' : 'fixation';
-  const f = getRevision(kind);
-  if (!f) return;
+  const onTab = (ui.view.name === 'goal' || ui.view.name === 'archive') ? ui.view.tab : '';
+  const kind = onTab === 'old' ? 'old' : 'fixation';
+  const f = currentRevision(kind);
+  if (!f || (f.finished && !editingSlot())) return;
   const item = f.items.find(it => it.id === id);
   if (!item) return;
   item.checked = !item.checked;
@@ -2393,15 +2443,15 @@ function toggleItem(id) {
   render();
 }
 function toggleRevCombined(kind) {
-  const f = getRevision(kind === 'old' ? 'old' : 'fixation');
-  if (!f) return;
+  const f = currentRevision(kind);
+  if (!f || (f.finished && !editingSlot())) return;
   f.combinedChecked = !f.combinedChecked;
   persistNow();
   render();
 }
 function startFixation() {
   const n = state.activeNew;
-  if (!n || n.fixationStarted) return;
+  if (!n || n.fixationStarted || n.finished) return;
   if (!newProgress(n).all) { showToast('Check every page and Juz’ combined first.'); return; }
   n.fixationStarted = true;
   persistNow();
@@ -2412,8 +2462,8 @@ function startFixation() {
   }, 40);
 }
 function addMistake() {
-  const n = state.activeNew;
-  if (!n || !n.fixationStarted) return;
+  const n = currentNew();
+  if (!n || !n.fixationStarted || (n.finished && !editingSlot())) return;
   const m = { id: uid('mis'), date: '', checked: false, notes: '', image: null };
   n.mistakes.push(m);
   persistNow();
@@ -2422,8 +2472,8 @@ function addMistake() {
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 function toggleMistake(id) {
-  const n = state.activeNew;
-  if (!n) return;
+  const n = currentNew();
+  if (!n || (n.finished && !editingSlot())) return;
   const m = n.mistakes.find(x => x.id === id);
   if (!m) return;
   m.checked = !m.checked;
@@ -2431,8 +2481,8 @@ function toggleMistake(id) {
   render();
 }
 function updateMistakeDate(input) {
-  const n = state.activeNew;
-  if (!n) return;
+  const n = currentNew();
+  if (!n || (n.finished && !editingSlot())) return;
   const m = n.mistakes.find(x => x.id === input.dataset.id);
   if (!m) return;
   m.date = input.value;
@@ -2442,47 +2492,100 @@ function updateMistakeDate(input) {
 }
 function requestRecited() {
   const n = state.activeNew;
-  if (!n) return;
+  if (!n || n.finished) return;
   if (!n.fixationStarted) { showToast('Start the review list first.'); return; }
   openSheet({
     iconName: 'seal', tone: 'gold',
     title: 'Recited, approved?',
-    text: `“${n.title}” will be locked and saved in your combined goal slot.${slotPartNote('new')} Your other goals stay as they are.`,
-    dateLabel: 'Date of recitation', dateValue: todayISO(), confirmLabel: 'Confirm & save',
+    text: `“${n.title}” will be marked as finished. It is saved later with the whole combined goal.`,
+    dateLabel: 'Date of recitation', dateValue: todayISO(), confirmLabel: 'Confirm & finish',
     onConfirm: date => completeNew(date)
   });
 }
 function completeNew(date) {
   const n = state.activeNew;
   if (!n) return;
-  saveSlotPart('new', n, date);
-  state.activeNew = null;
-  finishGoalNav('new');
+  n.finished = true;
+  n.date = String(date || '');
   persistNow();
-  showToast('Saved in your combined goal slot.');
+  finishGoalNav('new');
+  showToast('New part finished. Finish all three parts to save.');
 }
 function requestFinished(kind) {
   kind = kind === 'old' ? 'old' : 'fixation';
   const f = getRevision(kind);
-  if (!f) return;
+  if (!f || f.finished) return;
   if (!fixProgress(f).all) return;
   const label = revisionLabel(kind);
   openSheet({
     iconName: 'seal', tone: 'gold',
     title: `Finished ${label}?`,
-    text: `“${f.title}” will be locked and saved in your combined goal slot.${slotPartNote(kind)} Your other goals stay active.`,
-    dateLabel: 'Date of completion', dateValue: todayISO(), confirmLabel: 'Confirm & save',
+    text: `“${f.title}” will be marked as finished. It is saved later with the whole combined goal.`,
+    dateLabel: 'Date of completion', dateValue: todayISO(), confirmLabel: 'Confirm & finish',
     onConfirm: date => completeRevision(kind, date)
   });
 }
 function completeRevision(kind, date) {
+  kind = kind === 'old' ? 'old' : 'fixation';
   const f = getRevision(kind);
   if (!f) return;
-  saveSlotPart(kind, f, date);
-  setRevision(kind, null);
-  finishGoalNav(kind);
+  f.finished = true;
+  f.date = String(date || '');
   persistNow();
-  showToast('Saved in your combined goal slot.');
+  finishGoalNav(kind);
+  showToast(`${revisionLabel(kind)} part finished. Finish all three parts to save.`);
+}
+function reopenPart(kind) {
+  kind = kind === 'new' ? 'new' : (kind === 'old' ? 'old' : 'fixation');
+  const root = kind === 'new' ? state.activeNew : getRevision(kind);
+  if (!root) return;
+  root.finished = false;
+  root.date = '';
+  persistNow();
+  finishGoalNav(kind);
+  showToast('Part reopened. You can edit it again.');
+}
+function updateSaveCombined() {
+  if (ui.view.name !== 'goal') return;
+  const btn = document.getElementById('saveCombinedBtn');
+  const hint = document.getElementById('saveCombinedHint');
+  const doneCount = GOAL_TABS.filter(isPartFinished).length;
+  const name = String(state.goalName || '').trim();
+  const ready = doneCount === 3 && !!name;
+  if (btn) btn.disabled = !ready;
+  if (hint) hint.textContent = doneCount < 3
+    ? 'Finish Old, Fixation, and New to save them together.'
+    : (name ? 'All three parts are finished. Save them as one goal.' : 'Name this combined goal first.');
+}
+function requestSaveCombined() {
+  if (!GOAL_TABS.every(isPartFinished)) { showToast('Finish all three parts first.'); return; }
+  const name = String(state.goalName || '').trim();
+  if (!name) { showToast('Name this combined goal first.'); return; }
+  openSheet({
+    iconName: 'seal', tone: 'gold',
+    title: 'Save combined goal?',
+    text: `“${name}” will be saved with Old, Fixation, and New together. After you save, the goal is empty so you can start a new one.`,
+    confirmLabel: 'Save goal',
+    onConfirm: () => saveCombinedGoal()
+  });
+}
+function saveCombinedGoal() {
+  if (!GOAL_TABS.every(isPartFinished)) return;
+  const name = String(state.goalName || '').trim() || 'Combined goal';
+  const stamp = Date.now();
+  const slot = { id: uid('slot'), type: 'combined', name, savedAt: stamp, old: null, fixation: null, new: null };
+  GOAL_TABS.forEach(k => {
+    const root = k === 'new' ? state.activeNew : getRevision(k);
+    slot[k] = { ...clone(root), type: k, date: String(root.date || ''), savedAt: stamp, finished: true };
+  });
+  state.archive.unshift(slot);
+  state.activeOld = null;
+  state.activeFixation = null;
+  state.activeNew = null;
+  state.goalName = '';
+  goHomeTop();
+  persistNow();
+  showToast('Combined goal saved. You can start a new one.');
 }
 
 /* ------------------------------------------------------------------
@@ -2600,9 +2703,11 @@ appEl.addEventListener('click', e => {
       if (tab === 'new') openNewSetup(false); else openFixationSetup(tab, false);
       break;
     }
-    case 'edit-new': openNewSetup(true); break;
-    case 'edit-fixation': openFixationSetup(ui.view.name === 'goal' ? ui.view.tab : 'fixation', true); break;
+    case 'edit-new': openNewSetup(true, ui.view.name === 'archive' ? ui.view.id : null); break;
+    case 'edit-fixation': openFixationSetup((ui.view.name === 'goal' || ui.view.name === 'archive') ? ui.view.tab : 'fixation', true, ui.view.name === 'archive' ? ui.view.id : null); break;
     case 'open-archive': navigate({ name: 'archive', id: target.dataset.id, tab: goalTab(target.dataset.tab) }); break;
+    case 'save-combined': requestSaveCombined(); break;
+    case 'reopen-part': reopenPart(target.dataset.kind); break;
     case 'archive-tab': switchArchiveTab(target.dataset.tab); break;
     case 'add-custom-item': addCustomItem(); break;
     case 'toggle-page': togglePage(target.dataset.id); break;
@@ -2650,6 +2755,12 @@ appEl.addEventListener('input', e => {
   }
   if (t.id === 'fixSearch') {
     if (fixDraft) { fixDraft.query = t.value; renderFixPickerList(); }
+    return;
+  }
+  if (t.id === 'goalName') {
+    state.goalName = t.value;
+    schedulePersist(350);
+    updateSaveCombined();
     return;
   }
   if (t.matches('[data-editor-notes]')) { handleNotesInput(t); return; }
