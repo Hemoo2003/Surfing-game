@@ -758,6 +758,28 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none}
 .list-tools{display:flex;justify-content:flex-end;margin-top:10px}
 .edit-list-btn{color:var(--green-800);background:#FFFEFB}
 .saved-icon.old{background:#EFEADF;color:#6D552E}
+.saved-slot{background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow-xs);overflow:hidden}
+.saved-card-head{width:100%;border:0;border-radius:0;box-shadow:none;background:transparent}
+.saved-parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 11px 11px}
+.saved-mini{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 9px 9px;border-radius:13px;background:#F7F2E7;border:1px solid var(--line);color:var(--ink);text-align:left;transition:transform .15s ease,background .15s ease}
+.saved-mini:active{transform:scale(.97)}
+.saved-mini.is-saved{background:var(--green-50);border-color:rgba(20,102,87,.16)}
+.saved-mini-top{display:flex;align-items:center;gap:4px;font-size:8.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;line-height:1.3;color:var(--muted)}
+.saved-mini.is-saved .saved-mini-top{color:var(--green-700)}
+.saved-mini-top .icon{width:11px;height:11px}
+.saved-mini-title{display:block;width:100%;font-family:var(--display);font-size:13.5px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.saved-mini:not(.is-saved) .saved-mini-title{color:var(--muted);font-family:var(--sans);font-size:11.5px;font-weight:700}
+.saved-mini-sub{display:block;width:100%;font-size:9px;font-weight:700;line-height:1.35;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip-custom{background:var(--gold-100);color:#5D431B}
+.chip-custom .chip-order{background:var(--gold-ink)}
+.chip-custom button{background:rgba(135,98,37,.14);color:var(--gold-ink)}
+.custom-add{margin-bottom:12px;padding:12px;background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-xs)}
+.custom-add .field-label{margin-bottom:7px}
+.custom-add-row{display:flex;gap:8px;align-items:stretch}
+.custom-add-row .input{flex:1;min-width:0;height:46px;border-radius:13px;font-size:16px;padding:0 12px}
+.custom-add-btn{flex:0 0 auto;min-height:46px;padding:8px 13px;border-radius:13px;font-size:12.5px;gap:5px}
+.custom-add-btn .icon{width:15px;height:15px;flex-basis:15px}
+.custom-hint{margin:7px 2px 0;font-size:11px;line-height:1.4;color:var(--muted)}
 @media (max-width:359px){
   .goal-tabs-wrap{padding-left:15px;padding-right:15px}
 }
@@ -1040,11 +1062,23 @@ function normalizeActiveFixation(f) {
   out.title = String(out.title || 'Untitled fixation');
   out.createdAt = out.createdAt || Date.now();
   out.combinedChecked = !!out.combinedChecked;
-  out.items = (Array.isArray(out.items) ? out.items : []).map(it => ({
-    ...it, id: it.id || uid('it'), kind: it.kind === 'juz' ? 'juz' : 'surah', ref: Number(it.ref),
-    checked: !!it.checked, notes: String(it.notes || ''), image: it.image || null
-  }));
+  out.items = (Array.isArray(out.items) ? out.items : []).map(it => {
+    const kind = it.kind === 'custom' ? 'custom' : (it.kind === 'juz' ? 'juz' : 'surah');
+    const base = {
+      ...it, id: it.id || uid('it'), kind, ref: kind === 'custom' ? 0 : Number(it.ref),
+      checked: !!it.checked, notes: String(it.notes || ''), image: it.image || null
+    };
+    if (kind === 'custom') base.label = String(it.label || 'Your part').trim() || 'Your part';
+    else delete base.label;
+    return base;
+  });
   return out;
+}
+function normalizeArchivePart(part, kind) {
+  const base = kind === 'new'
+    ? { ...normalizeActiveNew(part), type: 'new' }
+    : { ...normalizeActiveFixation(part), type: kind };
+  return { ...base, date: String(part.date || ''), savedAt: part.savedAt || base.createdAt || Date.now() };
 }
 function normalizeState(raw) {
   const out = defaultState();
@@ -1052,12 +1086,26 @@ function normalizeState(raw) {
   out.activeOld = normalizeActiveFixation(raw.activeOld);
   out.activeFixation = normalizeActiveFixation(raw.activeFixation);
   out.activeNew = normalizeActiveNew(raw.activeNew);
-  out.archive = (Array.isArray(raw.archive) ? raw.archive : []).filter(a => a && typeof a === 'object').map(a => {
-    if (a.type === 'fixation' || a.type === 'old') {
-      return { ...normalizeActiveFixation(a), type: a.type, date: String(a.date || ''), savedAt: a.savedAt || Date.now() };
-    }
-    return { ...normalizeActiveNew(a), type: 'new', date: String(a.date || ''), savedAt: a.savedAt || Date.now() };
-  });
+  out.archive = [];
+  const rawArchive = (Array.isArray(raw.archive) ? raw.archive : []).filter(a => a && typeof a === 'object');
+  if (rawArchive.length) {
+    const keys = ['old', 'fixation', 'new'];
+    const slot = { id: uid('slot'), type: 'combined', savedAt: 0, old: null, fixation: null, new: null };
+    rawArchive.forEach(a => {
+      if (a.type === 'combined') {
+        keys.forEach(k => {
+          const part = a[k];
+          if (!part || typeof part !== 'object' || slot[k]) return;
+          slot[k] = normalizeArchivePart(part, k);
+        });
+      } else {
+        const k = a.type === 'old' ? 'old' : (a.type === 'fixation' ? 'fixation' : 'new');
+        if (!slot[k]) slot[k] = normalizeArchivePart(a, k);
+      }
+    });
+    keys.forEach(k => { if (slot[k]) slot.savedAt = Math.max(slot.savedAt, slot[k].savedAt || 0); });
+    if (keys.some(k => slot[k])) out.archive = [slot];
+  }
   return out;
 }
 
@@ -1069,8 +1117,30 @@ function goalTab(tab) { return GOAL_TABS.includes(tab) ? tab : 'old'; }
 function revisionLabel(kind) { return kind === 'old' ? 'Old' : 'Fixation'; }
 function getRevision(kind) { return kind === 'old' ? state.activeOld : state.activeFixation; }
 function setRevision(kind, value) { if (kind === 'old') state.activeOld = value; else state.activeFixation = value; }
-function itemKey(it) { return `${it.kind}-${it.ref}`; }
+function itemKey(it) { return it.kind === 'custom' ? `custom:${it.id}` : `${it.kind}-${it.ref}`; }
 function archiveById(id) { return state.archive.find(a => a.id === id) || null; }
+function combinedSlot() { return state.archive.find(a => a && a.type === 'combined') || null; }
+function ensureSlot() {
+  let slot = combinedSlot();
+  if (!slot) {
+    slot = { id: uid('slot'), type: 'combined', savedAt: Date.now(), old: null, fixation: null, new: null };
+    state.archive.unshift(slot);
+  }
+  return slot;
+}
+function saveSlotPart(kind, data, date) {
+  const slot = ensureSlot();
+  const stamp = Date.now();
+  slot[kind] = { ...clone(data), type: kind, date: String(date || ''), savedAt: stamp };
+  slot.savedAt = stamp;
+  return slot;
+}
+function slotPartNote(kind) {
+  const slot = combinedSlot();
+  if (!slot || !slot[kind]) return '';
+  const label = kind === 'new' ? 'New' : revisionLabel(kind);
+  return ` This replaces the ${label} list already saved there.`;
+}
 function newProgress(n) {
   const pagesDone = n.pages.filter(p => p.checked).length;
   const total = n.pages.length + 1;
@@ -1084,6 +1154,10 @@ function fixProgress(f) {
   return { itemsDone, total, done, all: done === total };
 }
 function fixMeta(item) {
+  if (item.kind === 'custom') {
+    const label = String(item.label || 'Your part');
+    return { title: label, subHtml: 'Your own part', label };
+  }
   if (item.kind === 'juz') {
     const n = Number(item.ref);
     return { title: `Part ${n}`, subHtml: `Juz’ ${n}`, label: `Part ${n}` };
@@ -1097,8 +1171,10 @@ function fixMeta(item) {
 }
 function resolveEditor(view) {
   let root = null;
-  if (view.source === 'archive') root = archiveById(view.archiveId);
-  else root = view.kind === 'item' ? getRevision(view.owner === 'old' ? 'old' : 'fixation') : state.activeNew;
+  if (view.source === 'archive') {
+    const slot = archiveById(view.archiveId);
+    root = slot ? (slot[view.archiveTab || 'new'] || null) : null;
+  } else root = view.kind === 'item' ? getRevision(view.owner === 'old' ? 'old' : 'fixation') : state.activeNew;
   if (!root) return null;
   const readOnly = view.source === 'archive';
   if (view.kind === 'page') {
@@ -1140,9 +1216,9 @@ function viewKey(v) {
     case 'goal': return `goal:${goalTab(v.tab)}`;
     case 'new-setup': return `new-setup:${v.editing ? 'edit' : 'create'}`;
     case 'fixation-setup': return `fix-setup:${goalTab(v.goal)}:${v.editing ? 'edit' : 'create'}`;
-    case 'archive': return `archive:${v.id}`;
-    case 'combined': return `combined:${v.owner}:${v.archiveId || ''}`;
-    case 'editor': return `editor:${v.source}:${v.kind}:${v.itemId}:${v.owner || ''}:${v.archiveId || ''}`;
+    case 'archive': return `archive:${v.id}:${goalTab(v.tab)}`;
+    case 'combined': return `combined:${v.owner}:${v.archiveId || ''}:${v.archiveTab || ''}`;
+    case 'editor': return `editor:${v.source}:${v.kind}:${v.itemId}:${v.owner || ''}:${v.archiveId || ''}:${v.archiveTab || ''}`;
     default: return v.name;
   }
 }
@@ -1391,7 +1467,10 @@ function render() {
   captureScroll();
   if (sheetRoot.classList.contains('is-open')) closeSheet();
   if (ui.view.name === 'goal') ui.view.tab = goalTab(ui.view.tab);
-  if (ui.view.name === 'archive' && !archiveById(ui.view.id)) { ui.view = { name: 'home' }; ui.history = []; }
+  if (ui.view.name === 'archive') {
+    if (!archiveById(ui.view.id)) { ui.view = { name: 'home' }; ui.history = []; }
+    else ui.view.tab = goalTab(ui.view.tab);
+  }
   const oldKey = currentKey;
   const key = viewKey(ui.view);
   currentKey = key;
@@ -1441,28 +1520,44 @@ function renderHome() {
     </button>`;
   };
 
-  const savedHtml = state.archive.length
-    ? `<div class="saved-list">${state.archive.map(a => {
-        const type = (a.type === 'new' || a.type === 'old') ? a.type : 'fixation';
-        const isNew = type === 'new';
-        const label = isNew ? 'New' : revisionLabel(type);
-        const ico = isNew ? 'book' : (type === 'old' ? 'archive' : 'repeat');
-        const dateText = a.date ? formatDate(a.date, 'medium') : 'No date';
-        return `<button type="button" class="saved-card" data-action="open-archive" data-id="${esc(a.id)}" aria-label="Open saved ${esc(label)} list: ${esc(a.title)}">
-          <span class="saved-icon ${type}" aria-hidden="true">${icon(ico)}</span>
-          <span class="saved-main">
-            <span class="saved-kicker">${esc(label)}</span>
-            <span class="saved-title">${esc(a.title)}</span>
-            <span class="saved-meta">${icon('calendar')} ${isNew ? 'Recited' : 'Finished'} · ${esc(dateText)}</span>
-          </span>
-          <span class="saved-go" aria-hidden="true">${icon('chevron-right')}</span>
-        </button>`;
-      }).join('')}</div>`
-    : `<div class="empty-card">
+  const slot = combinedSlot();
+  let savedHtml = `<div class="empty-card">
         <div class="empty-badge" aria-hidden="true">${icon('archive')}</div>
-        <b>No saved lists yet</b>
-        <p>When you finish a goal, it will appear here as a button.</p>
+        <b>No saved goal yet</b>
+        <p>When you finish an Old, Fixation, or New goal, it is saved in one combined slot.</p>
       </div>`;
+  if (slot) {
+    const firstSaved = GOAL_TABS.find(t => slot[t]) || 'old';
+    let latestPart = null;
+    GOAL_TABS.forEach(t => {
+      const p = slot[t];
+      if (p && (!latestPart || (p.savedAt || 0) > (latestPart.savedAt || 0))) latestPart = p;
+    });
+    const latestText = latestPart && latestPart.date ? formatDate(latestPart.date, 'medium') : 'Saved';
+    const mins = GOAL_TABS.map(t => {
+      const part = slot[t];
+      const label = t === 'new' ? 'New' : revisionLabel(t);
+      const ico = t === 'new' ? 'book-plus' : (t === 'old' ? 'archive' : 'repeat');
+      const sub = part ? (part.date ? formatDate(part.date, 'short') : 'Saved') : 'Not saved yet';
+      return `<button type="button" class="saved-mini ${part ? 'is-saved' : ''}" data-action="open-archive" data-id="${esc(slot.id)}" data-tab="${t}" aria-label="${esc(label)} saved part${part ? ': ' + esc(part.title) : ': not saved yet'}">
+        <span class="saved-mini-top">${icon(ico)}<span>${esc(label)}</span></span>
+        <span class="saved-mini-title">${part ? esc(part.title) : 'Empty'}</span>
+        <span class="saved-mini-sub">${esc(sub)}</span>
+      </button>`;
+    }).join('');
+    savedHtml = `<div class="saved-slot">
+      <button type="button" class="saved-card saved-card-head" data-action="open-archive" data-id="${esc(slot.id)}" data-tab="${firstSaved}" aria-label="Open saved combined goal">
+        <span class="saved-icon old" aria-hidden="true">${icon('layers')}</span>
+        <span class="saved-main">
+          <span class="saved-kicker">Saved combined goal</span>
+          <span class="saved-title">Combined goal</span>
+          <span class="saved-meta">${icon('calendar')} One slot · ${esc(latestText)}</span>
+        </span>
+        <span class="saved-go" aria-hidden="true">${icon('chevron-right')}</span>
+      </button>
+      <div class="saved-parts">${mins}</div>
+    </div>`;
+  }
 
   return `<div class="screen-view">
     <header class="topbar home-topbar">
@@ -1494,7 +1589,7 @@ function renderHome() {
         </div>
       </section>
       <section class="section">
-        <div class="section-head"><h2>Saved lists</h2><span class="section-count">${state.archive.length} ${state.archive.length === 1 ? 'record' : 'records'}</span></div>
+        <div class="section-head"><h2>Saved goal</h2><span class="section-count">${slot ? '1 slot' : '0 slots'}</span></div>
         ${savedHtml}
       </section>
     </main>
@@ -1692,11 +1787,17 @@ function openFixationSetup(goal = 'fixation', editing = false) {
   goal = goal === 'old' ? 'old' : 'fixation';
   const root = editing ? getRevision(goal) : null;
   if (root) {
-    const selected = root.items.map(itemKey).filter(key => PICKER_BY_KEY.has(key));
-    fixDraft = { mode: 'edit', goal, title: root.title, selected, tab: 'juz', query: '' };
+    const selected = [];
+    const custom = {};
+    root.items.forEach(it => {
+      const key = itemKey(it);
+      if (it.kind === 'custom') { selected.push(key); custom[key] = it.label; }
+      else if (PICKER_BY_KEY.has(key)) selected.push(key);
+    });
+    fixDraft = { mode: 'edit', goal, title: root.title, selected, custom, tab: 'juz', query: '' };
   } else {
     editing = false;
-    fixDraft = { mode: 'create', goal, title: '', selected: [], tab: 'juz', query: '' };
+    fixDraft = { mode: 'create', goal, title: '', selected: [], custom: {}, tab: 'juz', query: '' };
   }
   navigate({ name: 'fixation-setup', goal, editing });
 }
@@ -1720,15 +1821,23 @@ function fixPickerListHtml() {
     </button>`;
   }).join('');
 }
+function fixCustomLabel(key) {
+  return fixDraft && fixDraft.custom && Object.prototype.hasOwnProperty.call(fixDraft.custom, key) ? fixDraft.custom[key] : '';
+}
 function selectedTrayHtml() {
-  const items = fixDraft.selected.map(key => PICKER_BY_KEY.get(key)).filter(Boolean);
-  const chips = items.map((it, i) => `<span class="chip">
+  const entries = fixDraft.selected.map(key => {
+    const custom = fixCustomLabel(key);
+    if (custom) return { key, label: custom, custom: true };
+    const it = PICKER_BY_KEY.get(key);
+    return it ? { key, label: it.label, custom: false } : null;
+  }).filter(Boolean);
+  const chips = entries.map((e, i) => `<span class="chip ${e.custom ? 'chip-custom' : ''}">
     <span class="chip-order">${i + 1}</span>
-    <span class="chip-label">${esc(it.label)}</span>
-    <button type="button" data-action="remove-pick" data-key="${esc(it.key)}" aria-label="Remove ${esc(it.label)}">${icon('x')}</button>
+    <span class="chip-label">${esc(e.label)}</span>
+    <button type="button" data-action="remove-pick" data-key="${esc(e.key)}" aria-label="Remove ${esc(e.label)}">${icon('x')}</button>
   </span>`).join('');
-  return `<div class="selected-top"><span>Selected, in order</span><b>${items.length}</b></div>
-    ${chips ? `<div class="chip-row">${chips}</div>` : `<p class="selected-empty">Nothing selected yet. Tap a part or surah below to add it.</p>`}`;
+  return `<div class="selected-top"><span>Selected, in order</span><b>${entries.length}</b></div>
+    ${chips ? `<div class="chip-row">${chips}</div>` : `<p class="selected-empty">Nothing selected yet. Tap a part or surah, or add your own below.</p>`}`;
 }
 function renderFixSelected() {
   const el = document.getElementById('fixSelected');
@@ -1746,7 +1855,7 @@ function updateFixFooter() {
   const label = revisionLabel(fixDraft.goal);
   let ok = true, message = `Ready to save your ${label} checklist.`;
   if (!fixDraft.title.trim()) { ok = false; message = `Name this ${label} list.`; }
-  else if (!fixDraft.selected.length) { ok = false; message = 'Select at least one part or surah.'; }
+  else if (!fixDraft.selected.length) { ok = false; message = 'Select at least one part or surah, or add your own.'; }
   btn.disabled = !ok;
   hint.textContent = message;
 }
@@ -1780,22 +1889,54 @@ function removePick(key) {
   renderFixPickerList();
   updateFixFooter();
 }
+function addCustomItem() {
+  if (ui.view.name !== 'fixation-setup' || !fixDraft) return;
+  const input = document.getElementById('fixCustom');
+  const hint = document.getElementById('fixCustomHint');
+  const text = input ? input.value.trim() : '';
+  if (!text) {
+    if (hint) hint.textContent = 'Type the part you want to add.';
+    if (input) input.focus();
+    return;
+  }
+  const duplicate = fixDraft.selected.some(key => {
+    const custom = fixCustomLabel(key);
+    if (custom) return normSearch(custom) === normSearch(text);
+    const it = PICKER_BY_KEY.get(key);
+    return it && normSearch(it.label) === normSearch(text);
+  });
+  if (duplicate) { if (hint) hint.textContent = 'That part is already in your list.'; return; }
+  const key = `custom:${uid('c')}`;
+  fixDraft.custom[key] = text;
+  fixDraft.selected.push(key);
+  if (input) input.value = '';
+  if (hint) hint.textContent = 'Type any part and add it to your list.';
+  renderFixSelected();
+  updateFixFooter();
+  if (input) input.focus();
+}
 function submitFixSetup() {
   if (ui.view.name !== 'fixation-setup' || !fixDraft) return;
   const nameInput = document.getElementById('fixName');
   if (nameInput) fixDraft.title = nameInput.value;
   if (!fixDraft.title.trim() || !fixDraft.selected.length) { updateFixFooter(); return; }
-  if (!fixDraft.selected.some(key => PICKER_BY_KEY.has(key))) { updateFixFooter(); return; }
   const goal = fixDraft.goal === 'old' ? 'old' : 'fixation';
   const title = fixDraft.title.trim();
   const current = getRevision(goal);
   const editing = fixDraft.mode === 'edit' && !!current;
   const existing = editing ? new Map(current.items.map(it => [itemKey(it), it])) : new Map();
   const items = fixDraft.selected.map(key => {
-    const it = PICKER_BY_KEY.get(key);
     const old = existing.get(key);
-    return old ? { ...old } : { id: uid('it'), kind: it.kind, ref: it.ref, checked: false, notes: '', image: null };
-  });
+    if (PICKER_BY_KEY.has(key)) {
+      const it = PICKER_BY_KEY.get(key);
+      return old ? { ...old } : { id: uid('it'), kind: it.kind, ref: it.ref, checked: false, notes: '', image: null };
+    }
+    const label = fixCustomLabel(key);
+    if (!label) return null;
+    if (old) return { ...old, label: String(old.label || label) };
+    return { id: uid('it'), kind: 'custom', ref: 0, label, checked: false, notes: '', image: null };
+  }).filter(Boolean);
+  if (!items.length) { updateFixFooter(); return; }
   if (editing) {
     current.title = title;
     current.items = items;
@@ -1817,7 +1958,7 @@ function renderFixationSetup() {
   return `<div class="screen-view">
     ${topbarHtml({ eyebrow: editing ? 'Edit list' : label, title: editing ? `Edit ${label} list` : `${label} goal` })}
     <main class="content">
-      <p class="lead">${editing ? `Change the name or items in this ${label} list. Your images, notes, and checks stay.` : `Name this ${label} list, then build a checklist. You can mix Juz’ parts and surahs in one list, in any order.`}</p>
+      <p class="lead">${editing ? `Change the name or items in this ${label} list. Your images, notes, and checks stay.` : `Name this ${label} list, then build a checklist. Mix Juz’ parts, surahs, and your own parts in any order.`}</p>
       <form id="fixSetupForm" novalidate autocomplete="off">
         <div class="card">
           <label class="field-label" for="fixName">List name</label>
@@ -1825,6 +1966,14 @@ function renderFixationSetup() {
         </div>
         <div class="subhead"><h2>Choose what to revise</h2><span>Tap in any order</span></div>
         <div class="selected-box" id="fixSelected">${fixDraft ? selectedTrayHtml() : ''}</div>
+        <div class="custom-add">
+          <label class="field-label" for="fixCustom">Add your own part</label>
+          <div class="custom-add-row">
+            <input class="input" id="fixCustom" type="text" maxlength="80" placeholder="e.g. First 4 pages of Az-Zumar" autocomplete="off" enterkeyhint="done" dir="auto" aria-label="Type your own part">
+            <button type="button" class="btn btn-ghost custom-add-btn" data-action="add-custom-item">${icon('plus')} Add</button>
+          </div>
+          <p class="custom-hint" id="fixCustomHint">Type any part and add it to your list.</p>
+        </div>
         <div class="segmented" role="tablist" aria-label="Choose a list">
           <button type="button" class="seg-btn" role="tab" data-action="fix-tab" data-tab="juz" aria-selected="${tab === 'juz' ? 'true' : 'false'}"><span>Parts</span><small>1–30</small></button>
           <button type="button" class="seg-btn" role="tab" data-action="fix-tab" data-tab="surah" aria-selected="${tab === 'surah' ? 'true' : 'false'}"><span>Surahs</span><small>114</small></button>
@@ -1957,47 +2106,77 @@ function renderGoal(view) {
 /* ------------------------------------------------------------------
    Saved records (read only)
 ------------------------------------------------------------------ */
-function renderNewArchive(a) {
+function archiveIntroHtml(a, tab, dateText) {
+  const label = tab === 'new' ? 'New' : revisionLabel(tab);
+  const ico = tab === 'new' ? 'book' : (tab === 'old' ? 'archive' : 'repeat');
+  return `<div class="combined-intro">
+      <span class="index-badge" aria-hidden="true">${icon(ico)}</span>
+      <div><b>${esc(a.title)}</b><span class="sub">${esc(label)} list · saved ${esc(dateText)}</span></div>
+    </div>
+    <div class="form-gap"></div>`;
+}
+function renderNewArchiveBody(a) {
   const dateText = a.date ? formatDate(a.date, 'long') : 'Date not set';
   const rows = a.pages.map((page, i) => pageTaskRow(page, i, true)).join('');
   const mistakes = a.mistakes || [];
   const mistakeHtml = mistakes.length
     ? `<div class="mistake-list">${mistakes.map((m, i) => mistakeCardHtml(m, i, true)).join('')}</div>`
     : `<p class="zone-empty">No mistakes were recorded.</p>`;
-  return `<div class="screen-view">
-    ${topbarHtml({ eyebrow: 'Saved record', title: a.title, right: readOnlyPill() })}
-    <main class="content">
-      ${ribbonHtml('green', 'seal', 'Recited, approved', `Locked · ${dateText}`)}
-      <div class="subhead"><h2>Pages</h2><span>${a.pages.length} ${a.pages.length === 1 ? 'page' : 'pages'} + combined</span></div>
-      <div class="task-list">
-        ${rows}
-        ${combinedTaskRow({ checked: true, readOnly: true, title: 'Juz’ combined', sub: 'All page images and notes, in order' })}
-      </div>
-      ${a.fixationStarted ? `<div class="subhead"><h2>Mistakes</h2><span>${mistakes.length} ${mistakes.length === 1 ? 'item' : 'items'}</span></div>${mistakeHtml}` : ''}
-    </main>
-  </div>`;
+  return `${archiveIntroHtml(a, 'new', dateText)}
+    ${ribbonHtml('green', 'seal', 'Recited, approved', `Locked · ${dateText}`)}
+    <div class="subhead"><h2>Pages</h2><span>${a.pages.length} ${a.pages.length === 1 ? 'page' : 'pages'} + combined</span></div>
+    <div class="task-list">
+      ${rows}
+      ${combinedTaskRow({ checked: true, readOnly: true, title: 'Juz’ combined', sub: 'All page images and notes, in order' })}
+    </div>
+    ${a.fixationStarted ? `<div class="subhead"><h2>Mistakes</h2><span>${mistakes.length} ${mistakes.length === 1 ? 'item' : 'items'}</span></div>${mistakeHtml}` : ''}`;
 }
-function renderRevisionArchive(a, kind) {
+function renderRevisionArchiveBody(a, kind) {
   const label = revisionLabel(kind);
   const dateText = a.date ? formatDate(a.date, 'long') : 'Date not set';
   const rows = a.items.map((item, i) => fixItemRow(item, i, true)).join('');
-  return `<div class="screen-view">
-    ${topbarHtml({ eyebrow: 'Saved record', title: a.title, right: readOnlyPill() })}
-    <main class="content">
-      ${ribbonHtml('gold', 'seal', `${label} finished`, `Locked · ${dateText}`)}
-      <div class="subhead"><h2>Checklist</h2><span>${a.items.length} ${a.items.length === 1 ? 'item' : 'items'} + combined</span></div>
-      <div class="task-list">
-        ${rows}
-        ${combinedTaskRow({ checked: true, readOnly: true, title: 'Notes combined', sub: 'All item images and notes, in order' })}
-      </div>
-    </main>
+  return `${archiveIntroHtml(a, kind, dateText)}
+    ${ribbonHtml('gold', 'seal', `${label} finished`, `Locked · ${dateText}`)}
+    <div class="subhead"><h2>Checklist</h2><span>${a.items.length} ${a.items.length === 1 ? 'item' : 'items'} + combined</span></div>
+    <div class="task-list">
+      ${rows}
+      ${combinedTaskRow({ checked: true, readOnly: true, title: 'Notes combined', sub: 'All item images and notes, in order' })}
+    </div>`;
+}
+function archiveTabHtml(slot, tab) {
+  const part = slot[tab];
+  const label = tab === 'new' ? 'New' : revisionLabel(tab);
+  const ico = tab === 'new' ? 'book-plus' : (tab === 'old' ? 'archive' : 'repeat');
+  return `<button type="button" class="seg-btn goal-tab" role="tab" data-action="archive-tab" data-tab="${tab}" aria-selected="${ui.view.tab === tab ? 'true' : 'false'}">
+    <span class="goal-tab-name">${icon(ico)}<span>${esc(label)}</span></span>
+    <small>${part ? 'Saved' : 'Empty'}</small>
+  </button>`;
+}
+function renderArchiveEmpty(tab) {
+  const label = tab === 'new' ? 'New' : revisionLabel(tab);
+  const ico = tab === 'new' ? 'book-plus' : (tab === 'old' ? 'archive' : 'repeat');
+  return `<div class="goal-empty">
+    <div class="empty-badge" aria-hidden="true">${icon(ico)}</div>
+    <b>No saved ${esc(label)} list yet</b>
+    <p>Finish your ${esc(label)} goal and it will be saved in this slot.</p>
+    <button type="button" class="btn btn-primary btn-block" data-action="open-goal" data-tab="${tab}">Open ${esc(label)} goal</button>
   </div>`;
 }
 function renderArchive(view) {
-  const a = archiveById(view.id);
-  if (!a) return fallbackScreen();
-  if (a.type === 'new') return renderNewArchive(a);
-  return renderRevisionArchive(a, a.type === 'old' ? 'old' : 'fixation');
+  const slot = archiveById(view.id);
+  if (!slot) return fallbackScreen();
+  const tab = goalTab(view.tab);
+  const part = slot[tab];
+  const body = !part
+    ? renderArchiveEmpty(tab)
+    : (tab === 'new' ? renderNewArchiveBody(part) : renderRevisionArchiveBody(part, tab));
+  return `<div class="screen-view">
+    ${topbarHtml({ eyebrow: 'Saved goal', title: 'Combined goal', right: readOnlyPill() })}
+    <div class="goal-tabs-wrap">
+      <div class="segmented goal-tabs" role="tablist" aria-label="Saved goal tabs">${GOAL_TABS.map(t => archiveTabHtml(slot, t)).join('')}</div>
+    </div>
+    <main class="content goal-content">${body}</main>
+  </div>`;
 }
 
 /* ------------------------------------------------------------------
@@ -2005,7 +2184,13 @@ function renderArchive(view) {
 ------------------------------------------------------------------ */
 function renderCombined(view) {
   let root = null, mode = null, readOnly = false;
-  if (view.owner === 'archive') { root = archiveById(view.archiveId); mode = root ? root.type : null; readOnly = true; }
+  if (view.owner === 'archive') {
+    const slot = archiveById(view.archiveId);
+    const t = view.archiveTab === 'old' ? 'old' : (view.archiveTab === 'fixation' ? 'fixation' : 'new');
+    root = slot ? slot[t] : null;
+    mode = t;
+    readOnly = true;
+  }
   else if (view.owner === 'new') { root = state.activeNew; mode = 'new'; }
   else if (view.owner === 'old') { root = state.activeOld; mode = 'old'; }
   else { root = state.activeFixation; mode = 'fixation'; }
@@ -2155,14 +2340,21 @@ function openGoal(tab) {
   const t = goalTab(tab || ui.goalTab);
   navigate({ name: 'goal', tab: t });
 }
+function switchArchiveTab(tab) {
+  if (ui.view.name !== 'archive') return;
+  tab = goalTab(tab);
+  if (ui.view.tab === tab) return;
+  replaceView({ name: 'archive', id: ui.view.id, tab });
+}
 function openCombined() {
-  if (ui.view.name === 'archive') navigate({ name: 'combined', owner: 'archive', archiveId: ui.view.id });
+  if (ui.view.name === 'archive') navigate({ name: 'combined', owner: 'archive', archiveId: ui.view.id, archiveTab: goalTab(ui.view.tab) });
   else if (ui.view.name === 'goal') navigate({ name: 'combined', owner: goalTab(ui.view.tab) });
 }
 function openEditor(kind, itemId) {
   let view;
   if (ui.view.name === 'archive') {
-    view = { name: 'editor', source: 'archive', archiveId: ui.view.id, kind, itemId };
+    const tab = kind === 'item' ? goalTab(ui.view.tab) : 'new';
+    view = { name: 'editor', source: 'archive', archiveId: ui.view.id, archiveTab: tab, kind, itemId };
   } else {
     const owner = kind === 'item' && ui.view.name === 'goal' ? goalTab(ui.view.tab) : '';
     view = { name: 'editor', source: 'active', kind, itemId, owner };
@@ -2255,7 +2447,7 @@ function requestRecited() {
   openSheet({
     iconName: 'seal', tone: 'gold',
     title: 'Recited, approved?',
-    text: `“${n.title}” will be locked and saved to your home screen. Your other goals stay as they are.`,
+    text: `“${n.title}” will be locked and saved in your combined goal slot.${slotPartNote('new')} Your other goals stay as they are.`,
     dateLabel: 'Date of recitation', dateValue: todayISO(), confirmLabel: 'Confirm & save',
     onConfirm: date => completeNew(date)
   });
@@ -2263,12 +2455,11 @@ function requestRecited() {
 function completeNew(date) {
   const n = state.activeNew;
   if (!n) return;
-  const part = { ...clone(n), type: 'new', date, savedAt: Date.now() };
-  state.archive.unshift(part);
+  saveSlotPart('new', n, date);
   state.activeNew = null;
   finishGoalNav('new');
   persistNow();
-  showToast('Saved. Your other goals are still active.');
+  showToast('Saved in your combined goal slot.');
 }
 function requestFinished(kind) {
   kind = kind === 'old' ? 'old' : 'fixation';
@@ -2279,7 +2470,7 @@ function requestFinished(kind) {
   openSheet({
     iconName: 'seal', tone: 'gold',
     title: `Finished ${label}?`,
-    text: `“${f.title}” will be locked and saved to your home screen. Your other goals stay active.`,
+    text: `“${f.title}” will be locked and saved in your combined goal slot.${slotPartNote(kind)} Your other goals stay active.`,
     dateLabel: 'Date of completion', dateValue: todayISO(), confirmLabel: 'Confirm & save',
     onConfirm: date => completeRevision(kind, date)
   });
@@ -2287,12 +2478,11 @@ function requestFinished(kind) {
 function completeRevision(kind, date) {
   const f = getRevision(kind);
   if (!f) return;
-  const part = { ...clone(f), type: kind, date, savedAt: Date.now() };
-  state.archive.unshift(part);
+  saveSlotPart(kind, f, date);
   setRevision(kind, null);
   finishGoalNav(kind);
   persistNow();
-  showToast('Saved. Your other goals are still active.');
+  showToast('Saved in your combined goal slot.');
 }
 
 /* ------------------------------------------------------------------
@@ -2412,7 +2602,9 @@ appEl.addEventListener('click', e => {
     }
     case 'edit-new': openNewSetup(true); break;
     case 'edit-fixation': openFixationSetup(ui.view.name === 'goal' ? ui.view.tab : 'fixation', true); break;
-    case 'open-archive': navigate({ name: 'archive', id: target.dataset.id }); break;
+    case 'open-archive': navigate({ name: 'archive', id: target.dataset.id, tab: goalTab(target.dataset.tab) }); break;
+    case 'archive-tab': switchArchiveTab(target.dataset.tab); break;
+    case 'add-custom-item': addCustomItem(); break;
     case 'toggle-page': togglePage(target.dataset.id); break;
     case 'open-page': openEditor('page', target.dataset.id); break;
     case 'toggle-combined': toggleCombined(); break;
@@ -2489,6 +2681,7 @@ document.addEventListener('keydown', e => {
   if (!(t instanceof HTMLElement)) return;
   if (e.key === 'Enter' && t.id === 'newCount') { e.preventDefault(); applyNewCount(); return; }
   if (e.key === 'Enter' && t.id === 'fixSearch') { e.preventDefault(); }
+  if (e.key === 'Enter' && t.id === 'fixCustom') { e.preventDefault(); addCustomItem(); return; }
 });
 
 window.addEventListener('pagehide', flushPendingSave);
