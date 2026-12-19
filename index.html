@@ -720,6 +720,47 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none}
   .task-check{flex-basis:44px}
   .mode-step{display:none}
 }
+/* Combined goal */
+.goal-card{
+  border-radius:24px;
+  color:#fff;
+  background:
+    radial-gradient(circle at 100% 0%,rgba(217,178,111,.28),transparent 42%),
+    linear-gradient(135deg,#12584B,#0C4038);
+  box-shadow:0 14px 28px rgba(11,59,51,.2);
+  overflow:hidden;
+}
+.goal-card-head{width:100%;display:flex;align-items:center;gap:13px;padding:16px 14px 13px 15px;text-align:left;color:inherit}
+.goal-card-head:active{transform:scale(.99)}
+.goal-card .mode-icon{background:rgba(255,255,255,.12);color:#F4DBAE;border:1px solid rgba(255,255,255,.12)}
+.goal-card .mode-step{background:rgba(255,255,255,.13);color:#F0D6A8}
+.goal-card .mode-desc{color:rgba(255,255,255,.8)}
+.goal-card .mode-arrow{background:rgba(255,255,255,.1);color:#F5DEB5}
+.goal-card-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:0 13px 14px}
+.goal-mini{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 10px 10px;border-radius:15px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.12);color:#fff;text-align:left;transition:transform .15s ease,background .15s ease}
+.goal-mini:active{transform:scale(.97);background:rgba(255,255,255,.16)}
+.goal-mini-top{display:flex;align-items:center;gap:5px;font-size:9px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;line-height:1.3;color:#F0D6A8}
+.goal-mini-top .icon{width:12px;height:12px}
+.goal-mini-title{display:block;width:100%;font-family:var(--display);font-size:14px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.goal-mini-sub{display:block;width:100%;font-size:9.5px;font-weight:700;line-height:1.35;color:rgba(255,255,255,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.goal-tabs-wrap{flex:0 0 auto;padding:0 20px 8px}
+.goal-tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}
+.goal-tab{flex-direction:column;gap:1px;min-height:50px;padding:5px 4px}
+.goal-tab-name{display:inline-flex;align-items:center;gap:5px;font-size:13px;line-height:1.2}
+.goal-tab-name .icon{width:14px;height:14px}
+.goal-tab small{font-size:9.5px;letter-spacing:.03em}
+.goal-content{padding-top:8px}
+.goal-empty{display:flex;flex-direction:column;align-items:center;margin-top:14px;padding:26px 18px 18px;border-radius:24px;background:var(--paper);border:1px dashed var(--line-strong);text-align:center;box-shadow:var(--shadow-xs)}
+.goal-empty .empty-badge{margin:0 0 2px}
+.goal-empty b{display:block;font-family:var(--display);font-size:20px;font-weight:600;line-height:1.25;color:var(--ink)}
+.goal-empty p{margin:6px auto 0;max-width:260px;font-size:12.5px;line-height:1.55;color:var(--muted)}
+.goal-empty .btn{margin-top:16px}
+.list-tools{display:flex;justify-content:flex-end;margin-top:10px}
+.edit-list-btn{color:var(--green-800);background:#FFFEFB}
+.saved-icon.old{background:#EFEADF;color:#6D552E}
+@media (max-width:359px){
+  .goal-tabs-wrap{padding-left:15px;padding-right:15px}
+}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
 }
@@ -817,7 +858,8 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/>',
-  archive: '<rect x="3" y="4" width="18" height="5" rx="2"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>'
+  archive: '<rect x="3" y="4" width="18" height="5" rx="2"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'
 };
 
 function icon(name, cls = '') {
@@ -880,7 +922,7 @@ const DB_NAME = 'hifz-journal', DB_VERSION = 1, STORE_NAME = 'kv', STORE_KEY = '
 const LS_KEY = 'hifz-journal-state-v1';
 
 function defaultState() {
-  return { version: 1, activeNew: null, activeFixation: null, archive: [] };
+  return { version: 1, activeOld: null, activeFixation: null, activeNew: null, archive: [] };
 }
 let state = defaultState();
 let storageMode = 'idb', dbPromise = null;
@@ -1007,10 +1049,13 @@ function normalizeActiveFixation(f) {
 function normalizeState(raw) {
   const out = defaultState();
   if (!raw || typeof raw !== 'object') return out;
-  out.activeNew = normalizeActiveNew(raw.activeNew);
+  out.activeOld = normalizeActiveFixation(raw.activeOld);
   out.activeFixation = normalizeActiveFixation(raw.activeFixation);
+  out.activeNew = normalizeActiveNew(raw.activeNew);
   out.archive = (Array.isArray(raw.archive) ? raw.archive : []).filter(a => a && typeof a === 'object').map(a => {
-    if (a.type === 'fixation') return { ...normalizeActiveFixation(a), type: 'fixation', date: String(a.date || ''), savedAt: a.savedAt || Date.now() };
+    if (a.type === 'fixation' || a.type === 'old') {
+      return { ...normalizeActiveFixation(a), type: a.type, date: String(a.date || ''), savedAt: a.savedAt || Date.now() };
+    }
     return { ...normalizeActiveNew(a), type: 'new', date: String(a.date || ''), savedAt: a.savedAt || Date.now() };
   });
   return out;
@@ -1019,8 +1064,12 @@ function normalizeState(raw) {
 /* ------------------------------------------------------------------
    State helpers
 ------------------------------------------------------------------ */
-function isNewLocked() { return state.archive[0]?.type === 'new'; }
-function isFixationLocked() { return state.archive[0]?.type === 'fixation'; }
+const GOAL_TABS = ['old', 'fixation', 'new'];
+function goalTab(tab) { return GOAL_TABS.includes(tab) ? tab : 'old'; }
+function revisionLabel(kind) { return kind === 'old' ? 'Old' : 'Fixation'; }
+function getRevision(kind) { return kind === 'old' ? state.activeOld : state.activeFixation; }
+function setRevision(kind, value) { if (kind === 'old') state.activeOld = value; else state.activeFixation = value; }
+function itemKey(it) { return `${it.kind}-${it.ref}`; }
 function archiveById(id) { return state.archive.find(a => a.id === id) || null; }
 function newProgress(n) {
   const pagesDone = n.pages.filter(p => p.checked).length;
@@ -1049,7 +1098,7 @@ function fixMeta(item) {
 function resolveEditor(view) {
   let root = null;
   if (view.source === 'archive') root = archiveById(view.archiveId);
-  else root = view.kind === 'item' ? state.activeFixation : state.activeNew;
+  else root = view.kind === 'item' ? getRevision(view.owner === 'old' ? 'old' : 'fixation') : state.activeNew;
   if (!root) return null;
   const readOnly = view.source === 'archive';
   if (view.kind === 'page') {
@@ -1078,7 +1127,7 @@ const sheetRoot = document.getElementById('sheetRoot');
 const toastEl = document.getElementById('toast');
 const appEl = document.getElementById('app');
 
-let ui = { view: { name: 'home' }, history: [], scroll: {} };
+let ui = { view: { name: 'home' }, history: [], scroll: {}, goalTab: 'old' };
 let currentKey = null;
 let setupDraft = null;
 let fixDraft = null;
@@ -1088,13 +1137,12 @@ let toastTimer = null;
 function viewKey(v) {
   switch (v.name) {
     case 'home': return 'home';
-    case 'new-setup': return 'new-setup';
-    case 'new-session': return 'new-session';
-    case 'fixation-setup': return 'fixation-setup';
-    case 'fixation-session': return 'fixation-session';
+    case 'goal': return `goal:${goalTab(v.tab)}`;
+    case 'new-setup': return `new-setup:${v.editing ? 'edit' : 'create'}`;
+    case 'fixation-setup': return `fix-setup:${goalTab(v.goal)}:${v.editing ? 'edit' : 'create'}`;
     case 'archive': return `archive:${v.id}`;
     case 'combined': return `combined:${v.owner}:${v.archiveId || ''}`;
-    case 'editor': return `editor:${v.source}:${v.kind}:${v.itemId}:${v.archiveId || ''}`;
+    case 'editor': return `editor:${v.source}:${v.kind}:${v.itemId}:${v.owner || ''}:${v.archiveId || ''}`;
     default: return v.name;
   }
 }
@@ -1342,8 +1390,7 @@ function fallbackScreen() {
 function render() {
   captureScroll();
   if (sheetRoot.classList.contains('is-open')) closeSheet();
-  if (ui.view.name === 'new-session' && !state.activeNew) { ui.view = { name: 'home' }; ui.history = []; }
-  if (ui.view.name === 'fixation-session' && !state.activeFixation) { ui.view = { name: 'home' }; ui.history = []; }
+  if (ui.view.name === 'goal') ui.view.tab = goalTab(ui.view.tab);
   if (ui.view.name === 'archive' && !archiveById(ui.view.id)) { ui.view = { name: 'home' }; ui.history = []; }
   const oldKey = currentKey;
   const key = viewKey(ui.view);
@@ -1364,10 +1411,9 @@ function afterRender(view) {
 function renderView(view) {
   switch (view.name) {
     case 'home': return renderHome();
+    case 'goal': return renderGoal(view);
     case 'new-setup': return renderNewSetup();
-    case 'new-session': return renderNewSession();
     case 'fixation-setup': return renderFixationSetup();
-    case 'fixation-session': return renderFixationSession();
     case 'archive': return renderArchive(view);
     case 'combined': return renderCombined(view);
     case 'editor': return renderEditor(view);
@@ -1379,49 +1425,33 @@ function renderView(view) {
    Home screen
 ------------------------------------------------------------------ */
 function renderHome() {
-  const newLocked = isNewLocked();
-  const fixLocked = isFixationLocked();
-  const activeNew = state.activeNew;
-  const activeFix = state.activeFixation;
-
-  let newStat;
-  if (newLocked) newStat = 'Locked · Complete a Fixation round to unlock';
-  else if (activeNew) { const p = newProgress(activeNew); newStat = `Continue · ${p.done} of ${p.total} checked`; }
-  else newStat = 'Start a new part';
-
-  let fixStat;
-  if (fixLocked) fixStat = 'Locked · Complete a New Territory part to unlock';
-  else if (activeFix) { const p = fixProgress(activeFix); fixStat = `Continue · ${p.done} of ${p.total} checked`; }
-  else fixStat = 'Start a revision round';
-
-  const newCard = `<button type="button" class="mode-card mode-new ${newLocked ? 'is-locked' : ''}" data-action="open-mode" data-mode="new" ${newLocked ? 'disabled' : ''} aria-label="Mode 1, New Territory. ${esc(newStat)}">
-    <span class="mode-icon" aria-hidden="true">${icon('book-plus')}</span>
-    <span class="mode-body">
-      <span class="mode-top"><span class="mode-title">New Territory</span><span class="mode-step">Mode 1</span></span>
-      <span class="mode-desc">Memorize a new part, page by page.</span>
-      <span class="mode-status">${newLocked ? icon('lock') : ''}<span>${esc(newStat)}</span></span>
-    </span>
-    <span class="mode-arrow" aria-hidden="true">${icon(newLocked ? 'lock' : 'chevron-right')}</span>
-  </button>`;
-
-  const fixCard = `<button type="button" class="mode-card mode-fix ${fixLocked ? 'is-locked' : ''}" data-action="open-mode" data-mode="fixation" ${fixLocked ? 'disabled' : ''} aria-label="Mode 2, Fixation. ${esc(fixStat)}">
-    <span class="mode-icon" aria-hidden="true">${icon('repeat')}</span>
-    <span class="mode-body">
-      <span class="mode-top"><span class="mode-title">Fixation</span><span class="mode-step">Mode 2</span></span>
-      <span class="mode-desc">Revise parts and surahs you already know.</span>
-      <span class="mode-status">${fixLocked ? icon('lock') : ''}<span>${esc(fixStat)}</span></span>
-    </span>
-    <span class="mode-arrow" aria-hidden="true">${icon(fixLocked ? 'lock' : 'chevron-right')}</span>
-  </button>`;
+  const statusOf = type => {
+    const root = type === 'new' ? state.activeNew : getRevision(type);
+    if (!root) return { title: 'Not set yet', sub: 'Tap to create' };
+    const p = type === 'new' ? newProgress(root) : fixProgress(root);
+    return { title: root.title, sub: `${p.done} of ${p.total} checked` };
+  };
+  const mini = (type, ico) => {
+    const st = statusOf(type);
+    const label = type === 'new' ? 'New' : revisionLabel(type);
+    return `<button type="button" class="goal-mini" data-action="open-goal" data-tab="${type}" aria-label="Open ${esc(label)} goal. ${esc(st.title)}. ${esc(st.sub)}">
+      <span class="goal-mini-top">${icon(ico)}<span>${esc(label)}</span></span>
+      <span class="goal-mini-title">${esc(st.title)}</span>
+      <span class="goal-mini-sub">${esc(st.sub)}</span>
+    </button>`;
+  };
 
   const savedHtml = state.archive.length
     ? `<div class="saved-list">${state.archive.map(a => {
-        const isNew = a.type === 'new';
+        const type = (a.type === 'new' || a.type === 'old') ? a.type : 'fixation';
+        const isNew = type === 'new';
+        const label = isNew ? 'New' : revisionLabel(type);
+        const ico = isNew ? 'book' : (type === 'old' ? 'archive' : 'repeat');
         const dateText = a.date ? formatDate(a.date, 'medium') : 'No date';
-        return `<button type="button" class="saved-card" data-action="open-archive" data-id="${esc(a.id)}" aria-label="Open saved part ${esc(a.title)}">
-          <span class="saved-icon ${isNew ? 'new' : 'fixation'}" aria-hidden="true">${icon(isNew ? 'book' : 'repeat')}</span>
+        return `<button type="button" class="saved-card" data-action="open-archive" data-id="${esc(a.id)}" aria-label="Open saved ${esc(label)} list: ${esc(a.title)}">
+          <span class="saved-icon ${type}" aria-hidden="true">${icon(ico)}</span>
           <span class="saved-main">
-            <span class="saved-kicker">${isNew ? 'New Territory' : 'Fixation'}</span>
+            <span class="saved-kicker">${esc(label)}</span>
             <span class="saved-title">${esc(a.title)}</span>
             <span class="saved-meta">${icon('calendar')} ${isNew ? 'Recited' : 'Finished'} · ${esc(dateText)}</span>
           </span>
@@ -1430,8 +1460,8 @@ function renderHome() {
       }).join('')}</div>`
     : `<div class="empty-card">
         <div class="empty-badge" aria-hidden="true">${icon('archive')}</div>
-        <b>No saved parts yet</b>
-        <p>When you finish a part or a fixation round, it will appear here as a button.</p>
+        <b>No saved lists yet</b>
+        <p>When you finish a goal, it will appear here as a button.</p>
       </div>`;
 
   return `<div class="screen-view">
@@ -1450,11 +1480,21 @@ function renderHome() {
         <p class="hero-ref">Al-Muzzammil · 73:4</p>
       </section>
       <section class="section">
-        <div class="section-head"><h2>Choose a mode</h2></div>
-        <div class="mode-stack">${newCard}${fixCard}</div>
+        <div class="section-head"><h2>Goal</h2><span class="section-count">3 goals in one place</span></div>
+        <div class="goal-card">
+          <button type="button" class="goal-card-head" data-action="open-goal" data-tab="${esc(goalTab(ui.goalTab))}" aria-label="Open combined goal">
+            <span class="mode-icon" aria-hidden="true">${icon('layers')}</span>
+            <span class="mode-body">
+              <span class="mode-top"><span class="mode-title">Combined goal</span><span class="mode-step">Old · Fixation · New</span></span>
+              <span class="mode-desc">Keep all three goals active. Switch tabs any time.</span>
+            </span>
+            <span class="mode-arrow" aria-hidden="true">${icon('chevron-right')}</span>
+          </button>
+          <div class="goal-card-tabs">${mini('old', 'archive')}${mini('fixation', 'repeat')}${mini('new', 'book-plus')}</div>
+        </div>
       </section>
       <section class="section">
-        <div class="section-head"><h2>Saved parts</h2><span class="section-count">${state.archive.length} ${state.archive.length === 1 ? 'record' : 'records'}</span></div>
+        <div class="section-head"><h2>Saved lists</h2><span class="section-count">${state.archive.length} ${state.archive.length === 1 ? 'record' : 'records'}</span></div>
         ${savedHtml}
       </section>
     </main>
@@ -1462,15 +1502,33 @@ function renderHome() {
 }
 
 /* ------------------------------------------------------------------
-   Mode 1: New Territory setup
+   New goal setup and list editing
 ------------------------------------------------------------------ */
-function openNewSetup() {
-  setupDraft = { title: '', count: 1, countRaw: '1', rows: [{ pageNumber: '', firstWord: '' }] };
-  navigate({ name: 'new-setup' });
+function finishGoalNav(tab) {
+  ui.goalTab = goalTab(tab);
+  ui.history = [{ name: 'home' }];
+  ui.scroll[`goal:${ui.goalTab}`] = 0;
+  replaceView({ name: 'goal', tab: ui.goalTab });
+}
+function openNewSetup(editing = false) {
+  if (editing && state.activeNew) {
+    const n = state.activeNew;
+    const rows = n.pages.map(p => ({ id: p.id, pageNumber: String(p.pageNumber), firstWord: p.firstWord }));
+    setupDraft = { mode: 'edit', title: n.title, count: rows.length, countRaw: String(rows.length), rows, pool: [] };
+  } else {
+    editing = false;
+    setupDraft = { mode: 'create', title: '', count: 1, countRaw: '1', rows: [{ pageNumber: '', firstWord: '' }], pool: [] };
+  }
+  navigate({ name: 'new-setup', editing });
 }
 function resizeSetupRows() {
-  while (setupDraft.rows.length < setupDraft.count) setupDraft.rows.push({ pageNumber: '', firstWord: '' });
-  if (setupDraft.rows.length > setupDraft.count) setupDraft.rows.length = setupDraft.count;
+  while (setupDraft.rows.length < setupDraft.count) {
+    setupDraft.rows.push(setupDraft.pool && setupDraft.pool.length ? setupDraft.pool.pop() : { pageNumber: '', firstWord: '' });
+  }
+  while (setupDraft.rows.length > setupDraft.count) {
+    const removed = setupDraft.rows.pop();
+    if (setupDraft.mode === 'edit' && removed && removed.id) setupDraft.pool.push(removed);
+  }
 }
 function setupRowsHtml() {
   return setupDraft.rows.map((row, i) => `<div class="setup-row">
@@ -1488,7 +1546,7 @@ function setupRowsHtml() {
   </div>`).join('');
 }
 function validateNewSetup() {
-  if (!setupDraft.title.trim()) return { ok: false, message: 'Add a name for this part.' };
+  if (!setupDraft.title.trim()) return { ok: false, message: 'Add a name for this list.' };
   const rawCount = String(setupDraft.countRaw ?? '').trim();
   const count = Number(rawCount);
   if (rawCount === '' || !Number.isInteger(count) || count < 1 || count > QURAN_PAGES) {
@@ -1566,29 +1624,47 @@ function submitNewSetup() {
   syncNewSetupFromDom();
   const result = validateNewSetup();
   if (!result.ok) { updateNewSetupValidation(); return; }
-  const pages = setupDraft.rows.map(row => ({
-    id: uid('pg'),
-    pageNumber: Number(String(row.pageNumber).trim()),
-    firstWord: String(row.firstWord).trim(),
-    checked: false, notes: '', image: null
-  }));
-  state.activeNew = {
-    id: uid('new'), title: setupDraft.title.trim(), createdAt: Date.now(),
-    fixationStarted: false, pages, combinedChecked: false, mistakes: []
-  };
+  const title = setupDraft.title.trim();
+  const editing = setupDraft.mode === 'edit' && !!state.activeNew;
+  if (editing) {
+    const n = state.activeNew;
+    const existing = new Map(n.pages.map(p => [p.id, p]));
+    n.title = title;
+    n.pages = setupDraft.rows.map(row => {
+      const num = Number(String(row.pageNumber).trim());
+      const word = String(row.firstWord).trim();
+      const old = row.id ? existing.get(row.id) : null;
+      return old
+        ? { ...old, pageNumber: num, firstWord: word }
+        : { id: uid('pg'), pageNumber: num, firstWord: word, checked: false, notes: '', image: null };
+    });
+  } else {
+    const pages = setupDraft.rows.map(row => ({
+      id: uid('pg'),
+      pageNumber: Number(String(row.pageNumber).trim()),
+      firstWord: String(row.firstWord).trim(),
+      checked: false, notes: '', image: null
+    }));
+    state.activeNew = {
+      id: uid('new'), title, createdAt: Date.now(),
+      fixationStarted: false, pages, combinedChecked: false, mistakes: []
+    };
+  }
   persistNow();
-  replaceView({ name: 'new-session' });
+  finishGoalNav('new');
+  showToast(editing ? 'List updated.' : 'New goal created.');
 }
 function renderNewSetup() {
   const rows = setupDraft ? setupRowsHtml() : '';
   const count = setupDraft ? setupDraft.count : 1;
+  const editing = !!ui.view.editing;
   return `<div class="screen-view">
-    ${topbarHtml({ eyebrow: 'Mode 1', title: 'New Territory' })}
+    ${topbarHtml({ eyebrow: editing ? 'Edit list' : 'New', title: editing ? 'Edit New list' : 'New goal' })}
     <main class="content">
-      <p class="lead">Set up the part you will memorize. Add each page in the order you will recite it.</p>
+      <p class="lead">${editing ? 'Change the name, page count, or any page. Your images, notes, and checks stay.' : 'Set up the part you will memorize. Add each page in the order you will recite it.'}</p>
       <form id="newSetupForm" novalidate autocomplete="off">
         <div class="card">
-          <label class="field-label" for="newTitle">Part name</label>
+          <label class="field-label" for="newTitle">List name</label>
           <input class="input" id="newTitle" type="text" placeholder="e.g. Juz 29" maxlength="60" value="${esc(setupDraft ? setupDraft.title : '')}" autocomplete="off" enterkeyhint="next">
           <div class="form-gap"></div>
           <label class="field-label" for="newCount">Number of pages</label>
@@ -1603,18 +1679,26 @@ function renderNewSetup() {
       </form>
     </main>
     <footer class="bottom-bar">
-      <p class="bar-hint" id="newFormHint">Add a name for this part.</p>
-      <button class="btn btn-primary btn-block" type="submit" form="newSetupForm" id="newCreateBtn" disabled>Create page list</button>
+      <p class="bar-hint" id="newFormHint">Add a name for this list.</p>
+      <button class="btn btn-primary btn-block" type="submit" form="newSetupForm" id="newCreateBtn" disabled>${editing ? 'Save changes' : 'Create New list'}</button>
     </footer>
   </div>`;
 }
 
 /* ------------------------------------------------------------------
-   Mode 2: Fixation setup
+   Old and Fixation goal setup and list editing
 ------------------------------------------------------------------ */
-function openFixationSetup() {
-  fixDraft = { title: '', selected: [], tab: 'juz', query: '' };
-  navigate({ name: 'fixation-setup' });
+function openFixationSetup(goal = 'fixation', editing = false) {
+  goal = goal === 'old' ? 'old' : 'fixation';
+  const root = editing ? getRevision(goal) : null;
+  if (root) {
+    const selected = root.items.map(itemKey).filter(key => PICKER_BY_KEY.has(key));
+    fixDraft = { mode: 'edit', goal, title: root.title, selected, tab: 'juz', query: '' };
+  } else {
+    editing = false;
+    fixDraft = { mode: 'create', goal, title: '', selected: [], tab: 'juz', query: '' };
+  }
+  navigate({ name: 'fixation-setup', goal, editing });
 }
 function fixPickerItems() {
   const pool = fixDraft.tab === 'juz' ? JUZ_ITEMS : SURAH_ITEMS;
@@ -1659,8 +1743,9 @@ function updateFixFooter() {
   const btn = document.getElementById('fixCreateBtn');
   const hint = document.getElementById('fixFormHint');
   if (!btn || !hint) return;
-  let ok = true, message = 'Ready to create your checklist.';
-  if (!fixDraft.title.trim()) { ok = false; message = 'Name this fixation round.'; }
+  const label = revisionLabel(fixDraft.goal);
+  let ok = true, message = `Ready to save your ${label} checklist.`;
+  if (!fixDraft.title.trim()) { ok = false; message = `Name this ${label} list.`; }
   else if (!fixDraft.selected.length) { ok = false; message = 'Select at least one part or surah.'; }
   btn.disabled = !ok;
   hint.textContent = message;
@@ -1699,29 +1784,44 @@ function submitFixSetup() {
   if (ui.view.name !== 'fixation-setup' || !fixDraft) return;
   const nameInput = document.getElementById('fixName');
   if (nameInput) fixDraft.title = nameInput.value;
-  if (!fixDraft.title.trim()) { updateFixFooter(); return; }
-  if (!fixDraft.selected.length) { updateFixFooter(); return; }
+  if (!fixDraft.title.trim() || !fixDraft.selected.length) { updateFixFooter(); return; }
+  if (!fixDraft.selected.some(key => PICKER_BY_KEY.has(key))) { updateFixFooter(); return; }
+  const goal = fixDraft.goal === 'old' ? 'old' : 'fixation';
+  const title = fixDraft.title.trim();
+  const current = getRevision(goal);
+  const editing = fixDraft.mode === 'edit' && !!current;
+  const existing = editing ? new Map(current.items.map(it => [itemKey(it), it])) : new Map();
   const items = fixDraft.selected.map(key => {
     const it = PICKER_BY_KEY.get(key);
-    return { id: uid('it'), kind: it.kind, ref: it.ref, checked: false, notes: '', image: null };
-  }).filter(it => it.ref);
-  if (!items.length) { updateFixFooter(); return; }
-  state.activeFixation = {
-    id: uid('fix'), title: fixDraft.title.trim(), createdAt: Date.now(), items, combinedChecked: false
-  };
+    const old = existing.get(key);
+    return old ? { ...old } : { id: uid('it'), kind: it.kind, ref: it.ref, checked: false, notes: '', image: null };
+  });
+  if (editing) {
+    current.title = title;
+    current.items = items;
+  } else {
+    setRevision(goal, {
+      id: uid(goal === 'old' ? 'old' : 'fix'), title, createdAt: Date.now(), items, combinedChecked: false
+    });
+  }
   persistNow();
-  replaceView({ name: 'fixation-session' });
+  finishGoalNav(goal);
+  showToast(editing ? 'List updated.' : `${revisionLabel(goal)} goal created.`);
 }
 function renderFixationSetup() {
   const tab = fixDraft ? fixDraft.tab : 'juz';
+  const goal = fixDraft ? fixDraft.goal : (ui.view.goal === 'old' ? 'old' : 'fixation');
+  const label = revisionLabel(goal);
+  const editing = !!ui.view.editing;
+  const placeholder = goal === 'old' ? 'e.g. Old memorized surahs' : 'e.g. Week 1 fixation';
   return `<div class="screen-view">
-    ${topbarHtml({ eyebrow: 'Mode 2', title: 'Fixation' })}
+    ${topbarHtml({ eyebrow: editing ? 'Edit list' : label, title: editing ? `Edit ${label} list` : `${label} goal` })}
     <main class="content">
-      <p class="lead">Name this round, then build a checklist. You can mix Juz’ parts and surahs in one round, in any order.</p>
+      <p class="lead">${editing ? `Change the name or items in this ${label} list. Your images, notes, and checks stay.` : `Name this ${label} list, then build a checklist. You can mix Juz’ parts and surahs in one list, in any order.`}</p>
       <form id="fixSetupForm" novalidate autocomplete="off">
         <div class="card">
-          <label class="field-label" for="fixName">Round name</label>
-          <input class="input" id="fixName" type="text" placeholder="e.g. Week 1 revision" maxlength="60" value="${esc(fixDraft ? fixDraft.title : '')}" autocomplete="off" enterkeyhint="done">
+          <label class="field-label" for="fixName">List name</label>
+          <input class="input" id="fixName" type="text" placeholder="${esc(placeholder)}" maxlength="60" value="${esc(fixDraft ? fixDraft.title : '')}" autocomplete="off" enterkeyhint="done">
         </div>
         <div class="subhead"><h2>Choose what to revise</h2><span>Tap in any order</span></div>
         <div class="selected-box" id="fixSelected">${fixDraft ? selectedTrayHtml() : ''}</div>
@@ -1737,14 +1837,14 @@ function renderFixationSetup() {
       </form>
     </main>
     <footer class="bottom-bar">
-      <p class="bar-hint" id="fixFormHint">Name this fixation round.</p>
-      <button class="btn btn-primary btn-block" type="submit" form="fixSetupForm" id="fixCreateBtn" disabled>Create fixation list</button>
+      <p class="bar-hint" id="fixFormHint">Name this ${esc(label)} list.</p>
+      <button class="btn btn-primary btn-block" type="submit" form="fixSetupForm" id="fixCreateBtn" disabled>${editing ? 'Save changes' : `Create ${esc(label)} list`}</button>
     </footer>
   </div>`;
 }
 
 /* ------------------------------------------------------------------
-   Mode 1: New Territory session (active)
+   Combined goal: Old, Fixation, and New tabs
 ------------------------------------------------------------------ */
 function renderMistakesZone(n) {
   const cards = n.mistakes.map((m, i) => mistakeCardHtml(m, i, false)).join('');
@@ -1761,66 +1861,96 @@ function renderMistakesZone(n) {
     </button>
   </section>`;
 }
-function renderNewSession() {
-  const n = state.activeNew;
-  if (!n) return fallbackScreen();
-  const p = newProgress(n);
-  const note = p.all
-    ? (n.fixationStarted ? 'All items checked. The fixation round is open below.' : 'All items checked. Start Fixation is now available.')
-    : 'Check each page and Juz’ combined when you finish.';
-  const startHint = n.fixationStarted
-    ? 'Fixation in progress. Add any mistakes you find below.'
-    : p.all ? 'All checked. Tap to open the fixation round.' : 'Check every page and Juz’ combined to unlock.';
-  const rows = n.pages.map((page, i) => pageTaskRow(page, i, false)).join('');
-  return `<div class="screen-view">
-    ${topbarHtml({ eyebrow: 'New Territory', title: n.title })}
-    <main class="content">
-      ${progressCardHtml({ eyebrow: 'Mode 1', title: n.title, done: p.done, total: p.total, note })}
-      <div class="subhead"><h2>Pages to memorize</h2><span>${n.pages.length} ${n.pages.length === 1 ? 'page' : 'pages'} + combined</span></div>
-      <div class="task-list">
-        ${rows}
-        ${combinedTaskRow({ checked: !!n.combinedChecked, readOnly: false, title: 'Juz’ combined', sub: 'All page images and notes, in order' })}
-      </div>
-      <div class="action-block">
-        <button type="button" class="btn btn-primary btn-block" data-action="start-fixation" ${(!p.all || n.fixationStarted) ? 'disabled' : ''}>${n.fixationStarted ? icon('check') + 'Fixation started' : 'Start Fixation'}</button>
-        <p class="action-hint">${startHint}</p>
-      </div>
-      ${n.fixationStarted ? renderMistakesZone(n) : ''}
-      <div class="action-block final-block">
-        <button type="button" class="btn btn-seal btn-block" data-action="request-recited" ${!n.fixationStarted ? 'disabled' : ''}>
-          <span class="seal-icon" aria-hidden="true">${icon('seal')}</span><span>Recited, Approved</span>
-        </button>
-        <p class="action-hint">${n.fixationStarted ? 'Locks this part and saves it to your home screen.' : 'Start the fixation round to unlock this final step.'}</p>
-      </div>
-    </main>
+function goalTabHtml(tab) {
+  const root = tab === 'new' ? state.activeNew : getRevision(tab);
+  const p = root ? (tab === 'new' ? newProgress(root) : fixProgress(root)) : null;
+  const label = tab === 'new' ? 'New' : revisionLabel(tab);
+  const ico = tab === 'new' ? 'book-plus' : (tab === 'old' ? 'archive' : 'repeat');
+  return `<button type="button" class="seg-btn goal-tab" role="tab" data-action="goal-tab" data-tab="${tab}" aria-selected="${ui.view.tab === tab ? 'true' : 'false'}">
+    <span class="goal-tab-name">${icon(ico)}<span>${esc(label)}</span></span>
+    <small>${p ? `${p.done}/${p.total}` : 'Empty'}</small>
+  </button>`;
+}
+function switchGoalTab(tab) {
+  tab = goalTab(tab);
+  if (ui.view.name !== 'goal' || ui.view.tab === tab) return;
+  ui.goalTab = tab;
+  replaceView({ name: 'goal', tab });
+}
+function goalEmptyHtml(tab) {
+  const cfg = tab === 'new'
+    ? { ico: 'book-plus', title: 'No New goal yet', text: 'Create a list of pages to memorize. Add images and notes as you go.', btn: 'Create New list' }
+    : tab === 'old'
+      ? { ico: 'archive', title: 'No Old goal yet', text: 'Build a checklist from the Juz’ parts and surahs you memorized before.', btn: 'Create Old list' }
+      : { ico: 'repeat', title: 'No Fixation goal yet', text: 'Build a checklist from the Juz’ parts and surahs you want to strengthen.', btn: 'Create Fixation list' };
+  return `<div class="goal-empty">
+    <div class="empty-badge" aria-hidden="true">${icon(cfg.ico)}</div>
+    <b>${esc(cfg.title)}</b>
+    <p>${esc(cfg.text)}</p>
+    <button type="button" class="btn btn-primary btn-block" data-action="create-goal" data-tab="${tab}">${icon('plus')} ${esc(cfg.btn)}</button>
   </div>`;
 }
-
-/* ------------------------------------------------------------------
-   Mode 2: Fixation session (active)
------------------------------------------------------------------- */
-function renderFixationSession() {
-  const f = state.activeFixation;
-  if (!f) return fallbackScreen();
+function renderNewGoalBody() {
+  const n = state.activeNew;
+  if (!n) return goalEmptyHtml('new');
+  const p = newProgress(n);
+  const note = p.all
+    ? (n.fixationStarted ? 'All items checked. Your review list is open below.' : 'All items checked. Start Fixation is now available.')
+    : 'Check each page and Juz’ combined when you finish.';
+  const startHint = n.fixationStarted
+    ? 'Review in progress. Add any mistakes you find below.'
+    : p.all ? 'All checked. Tap to open the review list.' : 'Check every page and Juz’ combined to unlock.';
+  const rows = n.pages.map((page, i) => pageTaskRow(page, i, false)).join('');
+  return `${progressCardHtml({ eyebrow: 'New goal', title: n.title, done: p.done, total: p.total, note })}
+    <div class="list-tools"><button type="button" class="btn btn-ghost btn-sm edit-list-btn" data-action="edit-new">${icon('edit')} Edit list &amp; name</button></div>
+    <div class="subhead"><h2>Pages to memorize</h2><span>${n.pages.length} ${n.pages.length === 1 ? 'page' : 'pages'} + combined</span></div>
+    <div class="task-list">
+      ${rows}
+      ${combinedTaskRow({ checked: !!n.combinedChecked, readOnly: false, title: 'Juz’ combined', sub: 'All page images and notes, in order' })}
+    </div>
+    <div class="action-block">
+      <button type="button" class="btn btn-primary btn-block" data-action="start-fixation" ${(!p.all || n.fixationStarted) ? 'disabled' : ''}>${n.fixationStarted ? icon('check') + 'Fixation started' : 'Start Fixation'}</button>
+      <p class="action-hint">${startHint}</p>
+    </div>
+    ${n.fixationStarted ? renderMistakesZone(n) : ''}
+    <div class="action-block final-block">
+      <button type="button" class="btn btn-seal btn-block" data-action="request-recited" ${!n.fixationStarted ? 'disabled' : ''}>
+        <span class="seal-icon" aria-hidden="true">${icon('seal')}</span><span>Recited, Approved</span>
+      </button>
+      <p class="action-hint">${n.fixationStarted ? 'Locks this New list and saves it to your home screen.' : 'Start the review list to unlock this final step.'}</p>
+    </div>`;
+}
+function renderRevisionGoalBody(kind) {
+  kind = kind === 'old' ? 'old' : 'fixation';
+  const f = getRevision(kind);
+  if (!f) return goalEmptyHtml(kind);
+  const label = revisionLabel(kind);
   const p = fixProgress(f);
-  const note = p.all ? 'All items checked. Finished Fixation is now available.' : 'Check every item and Notes combined when you finish.';
+  const note = p.all ? `All items checked. Finished ${label} is now available.` : 'Check every item and Notes combined when you finish.';
   const rows = f.items.map((item, i) => fixItemRow(item, i, false)).join('');
+  return `${progressCardHtml({ eyebrow: `${label} goal`, title: f.title, done: p.done, total: p.total, note })}
+    <div class="list-tools"><button type="button" class="btn btn-ghost btn-sm edit-list-btn" data-action="edit-fixation">${icon('edit')} Edit list &amp; name</button></div>
+    <div class="subhead"><h2>Checklist</h2><span>${f.items.length} ${f.items.length === 1 ? 'item' : 'items'} + combined</span></div>
+    <div class="task-list">
+      ${rows}
+      ${combinedTaskRow({ checked: !!f.combinedChecked, readOnly: false, title: 'Notes combined', sub: 'All item images and notes, in order' })}
+    </div>
+    <div class="action-block final-block">
+      <button type="button" class="btn btn-seal btn-block" data-action="request-finished" data-kind="${kind}" ${!p.all ? 'disabled' : ''}>
+        <span class="seal-icon" aria-hidden="true">${icon('seal')}</span><span>Finished ${esc(label)}</span>
+      </button>
+      <p class="action-hint">${p.all ? `Confirm the date to save this ${label} list.` : 'Check every item and Notes combined to unlock.'}</p>
+    </div>`;
+}
+function renderGoal(view) {
+  const tab = goalTab(view.tab);
+  const body = tab === 'new' ? renderNewGoalBody() : renderRevisionGoalBody(tab);
   return `<div class="screen-view">
-    ${topbarHtml({ eyebrow: 'Fixation', title: f.title })}
-    <main class="content">
-      ${progressCardHtml({ eyebrow: 'Mode 2', title: f.title, done: p.done, total: p.total, note })}
-      <div class="subhead"><h2>Checklist</h2><span>${f.items.length} ${f.items.length === 1 ? 'item' : 'items'} + combined</span></div>
-      <div class="task-list">
-        ${rows}
-        ${combinedTaskRow({ checked: !!f.combinedChecked, readOnly: false, title: 'Notes combined', sub: 'All item images and notes, in order' })}
-      </div>
-      <div class="action-block final-block">
-        <button type="button" class="btn btn-seal btn-block" data-action="request-finished" ${!p.all ? 'disabled' : ''}>
-          <span class="seal-icon" aria-hidden="true">${icon('seal')}</span><span>Finished Fixation</span>
-        </button>
-        <p class="action-hint">${p.all ? 'Confirm the date to save this fixation round.' : 'Check every item and Notes combined to unlock.'}</p>
-      </div>
-    </main>
+    ${topbarHtml({ eyebrow: 'Goal', title: 'Combined goal' })}
+    <div class="goal-tabs-wrap">
+      <div class="segmented goal-tabs" role="tablist" aria-label="Goal tabs">${GOAL_TABS.map(goalTabHtml).join('')}</div>
+    </div>
+    <main class="content goal-content">${body}</main>
   </div>`;
 }
 
@@ -1847,13 +1977,14 @@ function renderNewArchive(a) {
     </main>
   </div>`;
 }
-function renderFixationArchive(a) {
+function renderRevisionArchive(a, kind) {
+  const label = revisionLabel(kind);
   const dateText = a.date ? formatDate(a.date, 'long') : 'Date not set';
   const rows = a.items.map((item, i) => fixItemRow(item, i, true)).join('');
   return `<div class="screen-view">
     ${topbarHtml({ eyebrow: 'Saved record', title: a.title, right: readOnlyPill() })}
     <main class="content">
-      ${ribbonHtml('gold', 'seal', 'Fixation finished', `Locked · ${dateText}`)}
+      ${ribbonHtml('gold', 'seal', `${label} finished`, `Locked · ${dateText}`)}
       <div class="subhead"><h2>Checklist</h2><span>${a.items.length} ${a.items.length === 1 ? 'item' : 'items'} + combined</span></div>
       <div class="task-list">
         ${rows}
@@ -1865,7 +1996,8 @@ function renderFixationArchive(a) {
 function renderArchive(view) {
   const a = archiveById(view.id);
   if (!a) return fallbackScreen();
-  return a.type === 'new' ? renderNewArchive(a) : renderFixationArchive(a);
+  if (a.type === 'new') return renderNewArchive(a);
+  return renderRevisionArchive(a, a.type === 'old' ? 'old' : 'fixation');
 }
 
 /* ------------------------------------------------------------------
@@ -1875,6 +2007,7 @@ function renderCombined(view) {
   let root = null, mode = null, readOnly = false;
   if (view.owner === 'archive') { root = archiveById(view.archiveId); mode = root ? root.type : null; readOnly = true; }
   else if (view.owner === 'new') { root = state.activeNew; mode = 'new'; }
+  else if (view.owner === 'old') { root = state.activeOld; mode = 'old'; }
   else { root = state.activeFixation; mode = 'fixation'; }
   if (!root) return fallbackScreen();
   const isNew = mode === 'new';
@@ -1934,7 +2067,7 @@ function renderEditor(view) {
   let topTitle, eyebrow, meta, dateField = '';
   if (kind === 'page') {
     topTitle = `Page ${index + 1}`;
-    eyebrow = readOnly ? 'Saved record' : 'New Territory';
+    eyebrow = readOnly ? 'Saved record' : 'New';
     meta = {
       kicker: `Page ${index + 1} of ${total}`,
       title: `Qur’an page ${item.pageNumber}`,
@@ -1943,12 +2076,12 @@ function renderEditor(view) {
   } else if (kind === 'item') {
     const fm = fixMeta(item);
     topTitle = `Item ${index + 1}`;
-    eyebrow = readOnly ? 'Saved record' : 'Fixation';
+    eyebrow = readOnly ? 'Saved record' : revisionLabel(view.owner === 'old' ? 'old' : 'fixation');
     meta = { kicker: `Item ${index + 1} of ${total}`, title: fm.title, subHtml: fm.subHtml };
   } else {
     const dateText = item.date ? formatDate(item.date, 'long') : 'Mistake details';
     topTitle = `Mistake ${index + 1}`;
-    eyebrow = readOnly ? 'Saved record' : 'Fixation';
+    eyebrow = readOnly ? 'Saved record' : 'New';
     meta = {
       kicker: `Mistake ${index + 1} of ${total}`,
       title: dateText,
@@ -2018,25 +2151,22 @@ function renderEditor(view) {
 /* ------------------------------------------------------------------
    Actions: modes, checks, fixation round, saving
 ------------------------------------------------------------------ */
-function openNewMode() {
-  if (isNewLocked()) return;
-  if (state.activeNew) navigate({ name: 'new-session' });
-  else openNewSetup();
-}
-function openFixationMode() {
-  if (isFixationLocked()) return;
-  if (state.activeFixation) navigate({ name: 'fixation-session' });
-  else openFixationSetup();
+function openGoal(tab) {
+  const t = goalTab(tab || ui.goalTab);
+  navigate({ name: 'goal', tab: t });
 }
 function openCombined() {
   if (ui.view.name === 'archive') navigate({ name: 'combined', owner: 'archive', archiveId: ui.view.id });
-  else if (ui.view.name === 'new-session') navigate({ name: 'combined', owner: 'new' });
-  else if (ui.view.name === 'fixation-session') navigate({ name: 'combined', owner: 'fixation' });
+  else if (ui.view.name === 'goal') navigate({ name: 'combined', owner: goalTab(ui.view.tab) });
 }
 function openEditor(kind, itemId) {
-  const view = ui.view.name === 'archive'
-    ? { name: 'editor', source: 'archive', archiveId: ui.view.id, kind, itemId }
-    : { name: 'editor', source: 'active', kind, itemId };
+  let view;
+  if (ui.view.name === 'archive') {
+    view = { name: 'editor', source: 'archive', archiveId: ui.view.id, kind, itemId };
+  } else {
+    const owner = kind === 'item' && ui.view.name === 'goal' ? goalTab(ui.view.tab) : '';
+    view = { name: 'editor', source: 'active', kind, itemId, owner };
+  }
   navigate(view);
 }
 function togglePage(id) {
@@ -2056,11 +2186,13 @@ function toggleNewCombined() {
   render();
 }
 function toggleCombined() {
-  if (ui.view.name === 'new-session') toggleNewCombined();
-  else if (ui.view.name === 'fixation-session') toggleFixCombined();
+  if (ui.view.name !== 'goal') return;
+  if (ui.view.tab === 'new') toggleNewCombined();
+  else toggleRevCombined(ui.view.tab);
 }
 function toggleItem(id) {
-  const f = state.activeFixation;
+  const kind = ui.view.name === 'goal' && ui.view.tab === 'old' ? 'old' : 'fixation';
+  const f = getRevision(kind);
   if (!f) return;
   const item = f.items.find(it => it.id === id);
   if (!item) return;
@@ -2068,8 +2200,8 @@ function toggleItem(id) {
   persistNow();
   render();
 }
-function toggleFixCombined() {
-  const f = state.activeFixation;
+function toggleRevCombined(kind) {
+  const f = getRevision(kind === 'old' ? 'old' : 'fixation');
   if (!f) return;
   f.combinedChecked = !f.combinedChecked;
   persistNow();
@@ -2119,11 +2251,11 @@ function updateMistakeDate(input) {
 function requestRecited() {
   const n = state.activeNew;
   if (!n) return;
-  if (!n.fixationStarted) { showToast('Start the fixation round first.'); return; }
+  if (!n.fixationStarted) { showToast('Start the review list first.'); return; }
   openSheet({
     iconName: 'seal', tone: 'gold',
     title: 'Recited, approved?',
-    text: `“${n.title}” will be locked and saved to your home screen. New Territory will pause until you finish a Fixation round.`,
+    text: `“${n.title}” will be locked and saved to your home screen. Your other goals stay as they are.`,
     dateLabel: 'Date of recitation', dateValue: todayISO(), confirmLabel: 'Confirm & save',
     onConfirm: date => completeNew(date)
   });
@@ -2134,31 +2266,33 @@ function completeNew(date) {
   const part = { ...clone(n), type: 'new', date, savedAt: Date.now() };
   state.archive.unshift(part);
   state.activeNew = null;
-  goHomeTop();
+  finishGoalNav('new');
   persistNow();
-  showToast('Saved. Fixation is now unlocked.');
+  showToast('Saved. Your other goals are still active.');
 }
-function requestFinished() {
-  const f = state.activeFixation;
+function requestFinished(kind) {
+  kind = kind === 'old' ? 'old' : 'fixation';
+  const f = getRevision(kind);
   if (!f) return;
   if (!fixProgress(f).all) return;
+  const label = revisionLabel(kind);
   openSheet({
     iconName: 'seal', tone: 'gold',
-    title: 'Finished Fixation?',
-    text: `“${f.title}” will be locked and saved to your home screen. New Territory will become available again.`,
+    title: `Finished ${label}?`,
+    text: `“${f.title}” will be locked and saved to your home screen. Your other goals stay active.`,
     dateLabel: 'Date of completion', dateValue: todayISO(), confirmLabel: 'Confirm & save',
-    onConfirm: date => completeFixation(date)
+    onConfirm: date => completeRevision(kind, date)
   });
 }
-function completeFixation(date) {
-  const f = state.activeFixation;
+function completeRevision(kind, date) {
+  const f = getRevision(kind);
   if (!f) return;
-  const part = { ...clone(f), type: 'fixation', date, savedAt: Date.now() };
+  const part = { ...clone(f), type: kind, date, savedAt: Date.now() };
   state.archive.unshift(part);
-  state.activeFixation = null;
-  goHomeTop();
+  setRevision(kind, null);
+  finishGoalNav(kind);
   persistNow();
-  showToast('Saved. New Territory is now unlocked.');
+  showToast('Saved. Your other goals are still active.');
 }
 
 /* ------------------------------------------------------------------
@@ -2269,9 +2403,15 @@ appEl.addEventListener('click', e => {
   const action = target.dataset.action;
   switch (action) {
     case 'back': goBack(); break;
-    case 'open-mode':
-      if (target.dataset.mode === 'new') openNewMode(); else openFixationMode();
+    case 'open-goal': openGoal(target.dataset.tab || ui.goalTab); break;
+    case 'goal-tab': switchGoalTab(target.dataset.tab); break;
+    case 'create-goal': {
+      const tab = goalTab(target.dataset.tab);
+      if (tab === 'new') openNewSetup(false); else openFixationSetup(tab, false);
       break;
+    }
+    case 'edit-new': openNewSetup(true); break;
+    case 'edit-fixation': openFixationSetup(ui.view.name === 'goal' ? ui.view.tab : 'fixation', true); break;
     case 'open-archive': navigate({ name: 'archive', id: target.dataset.id }); break;
     case 'toggle-page': togglePage(target.dataset.id); break;
     case 'open-page': openEditor('page', target.dataset.id); break;
@@ -2284,7 +2424,7 @@ appEl.addEventListener('click', e => {
     case 'request-recited': requestRecited(); break;
     case 'toggle-item': toggleItem(target.dataset.id); break;
     case 'open-item': openEditor('item', target.dataset.id); break;
-    case 'request-finished': requestFinished(); break;
+    case 'request-finished': requestFinished(target.dataset.kind); break;
     case 'count-step': stepNewCount(Number(target.dataset.delta)); break;
     case 'fix-tab': switchFixTab(target.dataset.tab); break;
     case 'toggle-pick': togglePick(target.dataset.key); break;
