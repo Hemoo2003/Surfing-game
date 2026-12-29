@@ -1103,13 +1103,13 @@ input[type="range"] { width: 100%; accent-color: var(--green); height: 28px; }
   background: #0B2E23; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
 }
 .ob-wrap {
-  width: min(100%, var(--shell-max)); min-height: 100dvh; display: flex; flex-direction: column; position: relative;
+  width: min(100%, var(--shell-max)); min-height: 100dvh; flex: 0 0 auto; display: flex; flex-direction: column; position: relative;
   padding: max(18px, env(safe-area-inset-top)) 20px calc(22px + env(safe-area-inset-bottom));
   background:
     radial-gradient(420px 300px at 100% 0%, rgba(228, 193, 90, 0.2), transparent 68%),
     radial-gradient(420px 380px at 0% 100%, rgba(66, 150, 120, 0.24), transparent 70%),
     linear-gradient(165deg, #114A39 0%, #0C382B 55%, #0A2C22 100%);
-  color: #F8F4E8; overflow: hidden;
+  color: #F8F4E8;
 }
 .ob-wrap.light { background: var(--bg); color: var(--ink); }
 .ob-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; flex: none; }
@@ -1422,9 +1422,6 @@ input[type="range"] { width: 100%; accent-color: var(--green); height: 28px; }
   .juz-grid { grid-template-columns: repeat(3, 1fr); }
   .surah-grid { grid-template-columns: repeat(4, 1fr); }
 }
-
-
-
   </style>
 </head>
 <body>
